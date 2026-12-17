@@ -19,7 +19,7 @@ export const MIN_MASTER_PASSWORD_LENGTH = 8;
  * La clave derivada y los secretos descifrados solo viven en memoria mientras está desbloqueada.
  */
 export class VaultService {
-  private key: CryptoKey | null = null;
+  private key: Uint8Array | null = null;
   private secrets: Record<string, string> | null = null;
 
   constructor(private readonly kdf: VaultKdfParams = DEFAULT_VAULT_KDF) {}
@@ -63,7 +63,7 @@ export class VaultService {
     if (!record) throw new AppError('VAULT_NOT_CONFIGURED');
     if (record.version !== 1 || record.kdf?.algorithm !== 'argon2id') throw new AppError('VAULT_MALFORMED');
 
-    let key: CryptoKey;
+    let key: Uint8Array;
     try {
       key = await deriveVaultKey(password, base64ToBytes(record.salt), record.kdf);
     } catch {

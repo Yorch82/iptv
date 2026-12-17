@@ -44,6 +44,10 @@ npm run generate:icons
 
 > La PWA (service worker, precache y funcionamiento sin conexión) solo se activa en la build de producción (`npm run build && npm start`). En desarrollo (`npm run dev`) no se registra ningún service worker para evitar cachés obsoletas.
 
+### App para Android TV / Fire TV
+
+En `firetv/` hay un contenedor Android mínimo (WebView a pantalla completa, `com.butaca.tv`) para usar Butaca en un Fire TV o Android TV con mando a distancia: las flechas usan la navegación espacial de la web, OK pulsa el elemento enfocado y Atrás cierra el reproductor/modales. Carga la app desde el proxy del PC (`http://<IP-del-PC>:8787`), por lo que el PC debe estar encendido con Butaca en marcha y el servidor escuchando en la red local: copia `.env.example` a `.env` y pon `HOST=0.0.0.0` (o define `HOST=0.0.0.0` al arrancar). La app web funciona también en contexto no seguro (HTTP en LAN): la caja fuerte usa `@noble/ciphers` (AES-256-GCM estándar, compatible con cajas creadas con WebCrypto) y los identificadores usan `crypto.randomUUID` con alternativa basada en `crypto.getRandomValues`. Instrucciones de compilación e instalación por ADB en `firetv/README.md`.
+
 ### Fuentes sintéticas para probar sin contenido real
 
 ```bash
@@ -288,11 +292,11 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 
 ## Pruebas
 
-`npm test` ejecuta 110 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
+`npm test` ejecuta 112 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
 
 - **Parser M3U**: atributos, comillas, valores sin comillas, comas en atributos/título, URLs con query/fragmento/comas/caracteres especiales, pipe de Kodi, `#EXTGRP`, `#EXTVLCOPT`, BOM/CRLF, líneas rotas, listas sin cabecera, HTML/JSON, fixture realista, chunks de 1 a 4096 caracteres y **100.000 entradas**.
 - **Clasificación**: grupos, URLs, patrones de episodio, año/calidad, override manual y claves de grupo.
-- **Caja fuerte**: creación, cifrado real, bloqueo/desbloqueo, contraseña incorrecta, persistencia, borrado, validaciones y payload corrupto.
+- **Caja fuerte**: creación, cifrado real, bloqueo/desbloqueo, contraseña incorrecta, persistencia, borrado, validaciones, payload corrupto y compatibilidad cruzada con payloads AES-GCM de WebCrypto; generación de UUID sin `crypto.randomUUID`.
 - **Sincronización**: M3U por URL en streaming, fixture completo (incluidas cabeceras `httpUserAgent`/`httpReferrer`), refresco fallido que conserva la caché, overrides, errores de red/timeout/HTTP/formato, archivo local, Windows-1252, Xtream (endpoints, auth, formatos inválidos, sin credenciales en catálogo) y token del proxy.
 - **Catálogo (Fase 2)**: paginación con índices v2, zapping anterior/siguiente con vuelta circular, reclasificación M3U y Xtream, persistencia de overrides, `get_series_info`, caché de episodios y errores.
 - **Reproductor (Fase 3)**: detección de tipo por extensión/pista, resolución M3U a proxy (`hls=1`, `ua`, `ref`, token), resolución Xtream de directo/película/episodio con credenciales especiales, respeto de `xtreamKind`, exigencia de caja fuerte, rechazo de URLs inválidas sin filtrar secretos.

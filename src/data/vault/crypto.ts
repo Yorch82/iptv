@@ -1,3 +1,4 @@
+import { gcm } from '@noble/ciphers/aes.js';
 import { argon2id } from 'hash-wasm';
 import { AppError } from '../../domain/errors';
 import type { VaultKdfParams } from '../../domain/models';
@@ -35,12 +36,17 @@ export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Deriva una clave AES-256 a partir de la contraseña maestra usando Argon2id. */
+/**
+ * Deriva una clave AES-256 a partir de la contraseña maestra usando Argon2id.
+ * Devuelve la clave en bruto (32 bytes); el cifrado AES-256-GCM se hace con @noble/ciphers,
+ * que produce el mismo formato estándar que WebCrypto y funciona también fuera de contextos
+ * seguros (por ejemplo, al abrir Butaca por HTTP en la red local).
+ */
 export async function deriveVaultKey(
   password: string,
   salt: Uint8Array,
   kdf: VaultKdfParams,
-): Promise<CryptoKey> {
+): Promise<Uint8Array> {
   const rawKey = await argon2id({
     password,
     salt,
@@ -50,16 +56,14 @@ export async function deriveVaultKey(
     hashLength: kdf.hashLength,
     outputType: 'binary',
   });
-  return crypto.subtle.importKey('raw', rawKey as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return new Uint8Array(rawKey);
 }
 
-/** Cifra el mapa de secretos con AES-256-GCM. Devuelve base64(iv || ciphertext). */
-export async function encryptSecrets(key: CryptoKey, secrets: Record<string, string>): Promise<string> {
+/** Cifra el mapa de secretos con AES-256-GCM. Devuelve base64(iv || ciphertext || tag). */
+export async function encryptSecrets(key: Uint8Array, secrets: Record<string, string>): Promise<string> {
   const iv = randomBytes(12);
   const plaintext = new TextEncoder().encode(JSON.stringify({ v: VAULT_VERSION, secrets }));
-  const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext),
-  );
+  const ciphertext = gcm(key, iv).encrypt(plaintext);
   const combined = new Uint8Array(iv.length + ciphertext.length);
   combined.set(iv, 0);
   combined.set(ciphertext, iv.length);
@@ -67,7 +71,7 @@ export async function encryptSecrets(key: CryptoKey, secrets: Record<string, str
 }
 
 /** Descifra el payload de la caja fuerte. Lanza VAULT_WRONG_PASSWORD si la clave no es correcta. */
-export async function decryptSecrets(key: CryptoKey, payload: string): Promise<Record<string, string>> {
+export async function decryptSecrets(key: Uint8Array, payload: string): Promise<Record<string, string>> {
   let combined: Uint8Array;
   try {
     combined = base64ToBytes(payload);
@@ -78,9 +82,9 @@ export async function decryptSecrets(key: CryptoKey, payload: string): Promise<R
 
   const iv = combined.slice(0, 12);
   const ciphertext = combined.slice(12);
-  let plaintext: ArrayBuffer;
+  let plaintext: Uint8Array;
   try {
-    plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+    plaintext = gcm(key, iv).decrypt(ciphertext);
   } catch {
     // GCM no distingue entre clave incorrecta y payload manipulado.
     throw new AppError('VAULT_WRONG_PASSWORD');

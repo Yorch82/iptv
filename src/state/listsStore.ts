@@ -5,6 +5,7 @@ import { deleteListData, getAllLists, getList, patchList, putList } from '../dat
 import { normalizeServerUrl } from '../data/sources/xtreamClient';
 import { vaultService } from '../data/vault/vaultService';
 import { AppError, toAppError } from '../domain/errors';
+import { newUuid } from '../domain/ids';
 import {
   EMPTY_COUNTS,
   type ListRecord,
@@ -84,7 +85,7 @@ const jobs = new Map<string, SyncHandle>();
 const silentCancel = new Set<string>();
 
 function newId(): string {
-  return crypto.randomUUID();
+  return newUuid();
 }
 
 function secretRefFor(listId: string): string {

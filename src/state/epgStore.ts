@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { isVaultCancelled, toAppError } from '../domain/errors';
+import { newUuid } from '../domain/ids';
 import type { ListRecord } from '../domain/models';
 import { resolveEpgSource } from '../services/epg/epgSource';
 import { startEpgJob, type EpgHandle } from '../services/epg/epgService';
@@ -30,7 +31,7 @@ const jobs = new Map<string, EpgHandle>();
 const silentCancel = new Set<string>();
 
 function newId(): string {
-  return crypto.randomUUID();
+  return newUuid();
 }
 
 export const useEpgStore = create<EpgStoreState>((set, get) => {

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { newUuid } from '../domain/ids';
 
 export type ThemePreference = 'dark' | 'light' | 'system';
 export type ResolvedTheme = 'dark' | 'light';
@@ -69,7 +70,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   pushToast: (toast) => {
-    const id = crypto.randomUUID();
+    const id = newUuid();
     set((state) => ({ toasts: [...state.toasts.slice(-3), { ...toast, id }] }));
     const duration = toast.kind === 'error' ? ERROR_TOAST_DURATION_MS : TOAST_DURATION_MS;
     window.setTimeout(() => get().dismissToast(id), duration);
