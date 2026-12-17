@@ -53,6 +53,18 @@ http://127.0.0.1:${PORT}/media/demo.mp4
 http://127.0.0.1:${PORT}/media/demo.mp4
 `;
 
+// Lista para probar URLs sin extensión (como muchas listas IPTV reales):
+// el servidor responde con MPEG-TS, HLS o MP4 según el Content-Type, sin extensión en la URL.
+const extensionlessPlaylist = `#EXTM3U
+# Lista sintética con URLs sin extensión (MPEG-TS, HLS y MP4)
+#EXTINF:-1 tvg-id="sin-ext.ts" group-title="Sin extensión",Canal TS sin extensión (demo)
+http://127.0.0.1:${PORT}/media/stream/2401
+#EXTINF:-1 tvg-id="sin-ext.hls" group-title="Sin extensión",Canal HLS sin extensión (demo)
+http://127.0.0.1:${PORT}/media/hls/canal-sin-extension
+#EXTINF:-1 tvg-id="sin-ext.mp4" group-title="Sin extensión | Películas",Película MP4 sin extensión (2024)
+http://127.0.0.1:${PORT}/media/stream/2402
+`;
+
 const smallPlaylist = `#EXTM3U x-tvg-url="http://127.0.0.1:${PORT}/guia.xml"
 # Lista sintética de pruebas (12 entradas, sin contenido real)
 #EXTINF:-1 tvg-id="c1" tvg-name="Canal Uno" tvg-logo="http://img.example.invalid/no-existe-1.png" group-title="General",Canal Uno HD
@@ -318,6 +330,40 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/lista-sin-extension.m3u') {
+    res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(extensionlessPlaylist);
+    return;
+  }
+
+  // Recursos sin extensión en la URL: el tipo real lo indica el Content-Type.
+  if (url.pathname === '/media/stream/2401' || url.pathname === '/media/stream/2402') {
+    const isTs = url.pathname.endsWith('/2401');
+    const filePath = path.join(mediaDir, isTs ? 'demo.ts' : 'demo.mp4');
+    if (!fs.existsSync(filePath)) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'media_not_found', hint: 'Ejecuta: node scripts/generate-demo-media.mjs' }));
+      return;
+    }
+    serveRange(req, res, fs.readFileSync(filePath), isTs ? 'video/mp2t' : 'video/mp4');
+    return;
+  }
+
+  if (url.pathname === '/media/hls/canal-sin-extension') {
+    const filePath = path.join(mediaDir, 'hls', 'demo.m3u8');
+    if (!fs.existsSync(filePath)) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'media_not_found', hint: 'Ejecuta: node scripts/generate-demo-media.mjs' }));
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(fs.readFileSync(filePath));
+    return;
+  }
+
   if (url.pathname.startsWith('/media/')) {
     let relative;
     try {
@@ -475,6 +521,7 @@ const server = http.createServer((req, res) => {
         `Lista M3U:   http://127.0.0.1:${PORT}/lista.m3u`,
         `Lista 100k:  http://127.0.0.1:${PORT}/lista-100k.m3u (requiere npm run generate:m3u)`,
         `Lista media: http://127.0.0.1:${PORT}/lista-media.m3u (requiere node scripts/generate-demo-media.mjs)`,
+        `Sin extensión: http://127.0.0.1:${PORT}/lista-sin-extension.m3u (MPEG-TS, HLS y MP4 sin extensión)`,
         `HTML roto:   http://127.0.0.1:${PORT}/lista-rota.html`,
         `Guía XMLTV:  http://127.0.0.1:${PORT}/guia.xml · Xtream: http://127.0.0.1:${PORT}/xmltv.php`,
         `Xtream:      servidor http://127.0.0.1:${PORT} · usuario demo · contraseña demo1234`,

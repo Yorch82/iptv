@@ -51,6 +51,7 @@ npm run generate:icons
 npm run mock:sources
 #   Lista M3U:   http://127.0.0.1:8790/lista.m3u
 #   Lista media: http://127.0.0.1:8790/lista-media.m3u  (requiere generate:media; incluye x-tvg-url)
+#   Sin extensión: http://127.0.0.1:8790/lista-sin-extension.m3u  (MPEG-TS, HLS y MP4 con URL sin extensión)
 #   Guía XMLTV:  http://127.0.0.1:8790/guia.xml  ·  Xtream: http://127.0.0.1:8790/xmltv.php
 #   HTML roto:   http://127.0.0.1:8790/lista-rota.html
 #   Xtream:      servidor http://127.0.0.1:8790 · usuario demo · contraseña demo1234
@@ -247,6 +248,7 @@ scripts/              # generador de M3U sintética, medios demo, iconos PWA y m
 - `streamResolver.ts` transforma un elemento del catálogo en `{ url, type, live, displayOrigin, extension }`:
   - M3U: usa `streamUrl` y cabeceras opcionales; Xtream: reconstruye la URL con las credenciales descifradas de la caja fuerte (`/live|/movie|/series/…`), respetando `xtreamKind` si el grupo se reclasificó.
   - `type`: `hls` (`.m3u8`), `mpegts` (`.ts`/`.mpegts`) o `native` (resto).
+  - **URL sin extensión**: muchas listas IPTV sirven los canales en directo en URLs como `http://host/live/usuario/clave/2401` que devuelven MPEG-TS (`video/mp2t`) o HLS (`#EXTM3U`). Antes de crear el motor, `sniffStream.ts` pide al proxy un pequeño rango inicial (`Range: bytes=0-4095`), inspecciona `Content-Type` y los primeros bytes (byte de sincronía `0x47` de MPEG-TS, `#EXTM3U`, firma `ftyp`…) y vuelve a resolver el stream con el motor adecuado (`forceType`). Si la sonda falla en un directo sin extensión se usa MPEG-TS como opción más habitual. También cubre películas sin extensión.
   - `url`: `/proxy?url=…` con `hls=1` para HLS, `token` si existe y `ua`/`ref` de la lista. Para MPEG-TS se convierte a URL absoluta porque `mpegts.js` transmuxa en un Worker.
 - `PlayerOverlay.tsx` orquesta resolución (con desbloqueo de caja fuerte para Xtream), creación/destrucción del motor, controles, teclado, pantalla completa, aspecto, zapping/episodios, reintentos y mensajes. `engines.ts` aísla las particularidades de hls.js, mpegts.js y `<video>`.
 
@@ -286,7 +288,7 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 
 ## Pruebas
 
-`npm test` ejecuta 100 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
+`npm test` ejecuta 110 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
 
 - **Parser M3U**: atributos, comillas, valores sin comillas, comas en atributos/título, URLs con query/fragmento/comas/caracteres especiales, pipe de Kodi, `#EXTGRP`, `#EXTVLCOPT`, BOM/CRLF, líneas rotas, listas sin cabecera, HTML/JSON, fixture realista, chunks de 1 a 4096 caracteres y **100.000 entradas**.
 - **Clasificación**: grupos, URLs, patrones de episodio, año/calidad, override manual y claves de grupo.
@@ -296,6 +298,7 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 - **Reproductor (Fase 3)**: detección de tipo por extensión/pista, resolución M3U a proxy (`hls=1`, `ua`, `ref`, token), resolución Xtream de directo/película/episodio con credenciales especiales, respeto de `xtreamKind`, exigencia de caja fuerte, rechazo de URLs inválidas sin filtrar secretos.
 - **Biblioteca y búsqueda (Fase 4)**: claves estables deterministas y coincidentes con el cálculo legacy de migración, conservación entre generaciones y al reclasificar grupos (ida y vuelta), favoritos (alta/baja, aislamiento por lista), progreso (guardar/actualizar/borrar e ignorar registros inválidos), historial (`playCount`, límite de 100 por lista, borrado individual y vaciado por lista) y lógica pura del buscador (puntuación, orden, filtros con contadores, multi-término, acentos, límite y consultas en blanco).
 - **EPG y foco espacial (Fase 5)**: fechas XMLTV con y sin zona, fechas imposibles, entidades XML y CDATA, parser en streaming con trozos de 1 a 511 caracteres, preferencia de título en español, filtro por ventana horaria, bloques corruptos/autocerrados; motor EPG con URL del proxy y token, escritura por lotes, reemplazo de la guía anterior, conservación de la guía previa ante errores HTTP o de formato, guía sin programas y lista inexistente; selección ahora/siguiente en límites de programa y huecos; y navegación espacial en cuadrícula, barra lateral, candidatos diagonales y botones superpuestos dentro de una tarjeta.
+- **Detección de streams sin extensión**: clasificación por `Content-Type` y primeros bytes (MPEG-TS `0x47`, HLS `#EXTM3U`, MP4/WebM `ftyp`), respuestas HTML/JSON/desconocidas, `needsStreamSniff`, `resolveStream` con `forceType` (`mpegts`/`hls`) y sonda a través del proxy con rango pequeño, errores HTTP/red y cancelación.
 - **Proxy/HLS**: reescritura de master y media playlists, propagación de token y utilidades de seguridad.
 
 ## Pruebas manuales sugeridas
@@ -348,6 +351,7 @@ Con `npm run mock:sources`, `npm run generate:media` y `npm run dev` en marcha:
 30. **URL manual y errores**: en **Ajustes**, edita **Lista demo**, escribe `http://127.0.0.1:8790/guia.xml` en «Guía XMLTV (opcional)» y guarda: la guía se descarga al momento. Edita de nuevo y vacía el campo: la guía desaparece. Prueba una URL inexistente: se muestra el error y, si ya había guía, se conserva la anterior.
 31. **PWA instalable y sin conexión**: ejecuta `npm run build && npm start`, abre `http://localhost:8787` y comprueba en el navegador que la app es instalable (icono, nombre «Butaca», atajos). En DevTools → Application revisa el service worker activo y la caché `butaca-shell-…`; recarga y verás el aviso de versión solo si publicas una build nueva. Detén el servidor (o activa «Sin conexión» en DevTools) y recarga o navega a `/buscar`: la interfaz carga desde caché; los streams y `/proxy` siguen sin cachearse.
 32. **Mando a distancia / flechas**: en **Directo** pulsa las flechas sin tocar el ratón: el foco visible recorre categorías, tarjetas (derecha/izquierda/arriba/abajo) y el menú lateral hasta el contenido. Prueba también las flechas en un modal (por ejemplo, el diálogo de confirmación) y comprueba que dentro del reproductor las flechas siguen haciendo zapping/avance/volumen y en el buscador mueven el cursor del texto.
+33. **URLs sin extensión**: añade `http://127.0.0.1:8790/lista-sin-extension.m3u` (2 canales y 1 película con URLs sin extensión). «Canal TS sin extensión (demo)» debe reproducirse con el motor **MPEG-TS**, «Canal HLS sin extensión (demo)» con **HLS** y «Película MP4 sin extensión (2024)» con vídeo nativo, detectando el contenido real antes de crear el motor.
 
 ## Limitaciones conocidas
 

@@ -31,6 +31,8 @@ export interface ResolvedStream {
 export interface ResolveStreamOptions {
   proxyBase?: string;
   token?: string;
+  /** Fuerza el motor tras inspeccionar el contenido real (p. ej. MPEG-TS sin extensión). */
+  forceType?: StreamType;
 }
 
 const HLS_EXTENSIONS = new Set(['m3u8']);
@@ -57,6 +59,16 @@ export function detectStreamType(
   const lower = rawUrl.toLowerCase();
   if (lower.includes('.m3u8')) return { type: 'hls', extension: extension ?? 'm3u8' };
   return { type: 'native', extension };
+}
+
+/**
+ * Indica si un stream debe inspeccionarse antes de elegir motor: ocurre con URLs sin
+ * extensión (o con extensión desconocida) que el resolutor clasificaría como vídeo nativo.
+ */
+export function needsStreamSniff(stream: Pick<ResolvedStream, 'type' | 'extension'>): boolean {
+  if (stream.type !== 'native') return false;
+  if (!stream.extension) return true;
+  return stream.extension === 'php' || stream.extension === 'm3u';
 }
 
 /**
@@ -149,19 +161,26 @@ export function resolveStream(params: {
   }
 
   const detected = detectStreamType(cleaned, extensionHint);
+  const type = options.forceType ?? detected.type;
+  const extension =
+    options.forceType === 'hls'
+      ? 'm3u8'
+      : options.forceType === 'mpegts' && !detected.extension
+        ? 'ts'
+        : detected.extension;
   const url = buildProxyUrl(cleaned, {
     base: options.proxyBase,
     token: options.token,
     userAgent: userAgent || undefined,
     referrer: referrer || undefined,
-    hls: detected.type === 'hls' ? true : undefined,
+    hls: type === 'hls' ? true : undefined,
   });
 
   return {
     url,
-    type: detected.type,
+    type,
     live,
     displayOrigin: getDisplayHost(cleaned) || 'servidor de la lista',
-    extension: detected.extension,
+    extension,
   };
 }

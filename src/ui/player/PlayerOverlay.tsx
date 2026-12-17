@@ -49,7 +49,9 @@ import {
 } from '../../state/libraryActions';
 import { getProgress, isFavorite, libraryRecordId, type FavoriteInput } from '../../services/library/libraryService';
 import { getProxyToken } from '../../services/proxyConfig';
+import { sniffStreamKind } from '../../services/playback/sniffStream';
 import {
+  needsStreamSniff,
   resolveStream,
   type PlaybackTarget,
   type ResolvedStream,
@@ -868,12 +870,28 @@ function PlayerSession({ launch }: { launch: PlayerLaunch }) {
             ? { kind: 'episode', episode: media.episodes[media.index]! }
             : { kind: media.kind, item: media.item };
 
-        const stream = resolveStream({
+        let stream = resolveStream({
           list: media.list,
           target,
           secret,
           options: { token: getProxyToken() || undefined },
         });
+
+        // URLs sin extensión (habituales en canales en directo): se inspecciona el contenido
+        // real a través del proxy para elegir MPEG-TS, HLS o vídeo nativo.
+        if (needsStreamSniff(stream)) {
+          const sniffed = await sniffStreamKind(stream.url);
+          if (cancelled) return;
+          const forced = sniffed ?? (stream.live && !stream.extension ? 'mpegts' : null);
+          if (forced && forced !== stream.type) {
+            stream = resolveStream({
+              list: media.list,
+              target,
+              secret,
+              options: { token: getProxyToken() || undefined, forceType: forced },
+            });
+          }
+        }
 
         // Continúa desde la posición guardada (películas y episodios).
         const resumeKey =

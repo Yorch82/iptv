@@ -1,3 +1,4 @@
+// Punto de entrada de la PWA de Butaca.
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/instrument-sans/wght.css';
@@ -25,10 +26,3 @@ createRoot(document.getElementById('root')!).render(
 );
 
 registerServiceWorker();
-
-// TEMP DIAG (eliminar tras investigar)
-if (import.meta.env.DEV) {
-  void import('./debug/liveDiagnostics')
-    .then((module) => module.runLiveDiagnostics())
-    .catch(() => undefined);
-}
