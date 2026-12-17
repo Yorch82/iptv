@@ -27,6 +27,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { getAdjacentItem } from '../../data/db/catalogQueries';
+import { formatEpgClock, formatEpgRange } from '../../domain/epg';
 import { AppError, toAppError } from '../../domain/errors';
 import { formatEpisodeCode } from '../../domain/format';
 import type {
@@ -53,6 +54,7 @@ import {
   type PlaybackTarget,
   type ResolvedStream,
 } from '../../services/playback/streamResolver';
+import { useChannelEpg } from '../../state/epgHooks';
 import { readXtreamSecret } from '../../state/listsStore';
 import { usePlayerStore, type PlayerLaunch } from '../../state/playerStore';
 import { useVaultStore } from '../../state/vaultStore';
@@ -232,6 +234,10 @@ function PlayerSession({ launch }: { launch: PlayerLaunch }) {
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [favoriteActive, setFavoriteActive] = useState(false);
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
+  const liveEpg = useChannelEpg(
+    media.list.id,
+    media.kind === 'live' ? media.item.tvgId || null : null,
+  );
 
   const shellRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1430,6 +1436,26 @@ function PlayerSession({ launch }: { launch: PlayerLaunch }) {
               {subtitle}
               {resolved ? ` · ${engineLabel(resolved)} · ${resolved.displayOrigin}` : ''}
             </p>
+            {isLiveStream && liveEpg?.now && (
+              <div className="player-epg" data-testid="player-epg">
+                <p className="player-epg-now">
+                  <span className="player-epg-tag">Ahora</span>
+                  <span className="player-epg-title" data-testid="player-epg-now-title">
+                    {liveEpg.now.title}
+                  </span>
+                  <span className="player-epg-time">
+                    {formatEpgRange(liveEpg.now.start, liveEpg.now.end)}
+                  </span>
+                </p>
+                {liveEpg.next && (
+                  <p className="player-epg-next" data-testid="player-epg-next">
+                    <span className="player-epg-tag player-epg-tag--next">Después</span>
+                    <span className="player-epg-next-title">{liveEpg.next.title}</span>
+                    <span className="player-epg-time">{formatEpgClock(liveEpg.next.start)}</span>
+                  </p>
+                )}
+              </div>
+            )}
             {resumeNotice && (
               <span className="player-resume-chip" data-testid="player-resume-chip">
                 {resumeNotice}

@@ -25,12 +25,42 @@ export interface SourceMeta {
   displayHost?: string;
   fileName?: string;
   fileSize?: number;
+  /** Origen de la guía XMLTV: detectada en la cabecera de la lista M3U o URL manual. */
+  epgUrlSource?: 'header' | 'manual';
+  /** Host visible de la fuente EPG (sin credenciales). */
+  epgSourceHost?: string;
 }
 
 export interface ListErrorInfo {
   code: string;
   message: string;
   at: string;
+}
+
+/** Estado de la guía XMLTV de una lista (los programas viven en `epgPrograms`). */
+export interface EpgMeta {
+  status: 'ok' | 'error';
+  updatedAt: string | null;
+  lastError: ListErrorInfo | null;
+  channelCount: number;
+  programCount: number;
+  sourceHost: string | null;
+}
+
+export interface EpgProgramRecord {
+  /** `${listId}|${start}|${channelId}` */
+  id: string;
+  listId: string;
+  /** Ejecución de descarga que escribió el programa (permite conservar la guía anterior si falla). */
+  runId: string;
+  /** Identificador XMLTV normalizado (minúsculas, sin espacios exteriores). */
+  channelId: string;
+  /** Inicio y fin en milisegundos UTC. */
+  start: number;
+  end: number;
+  title: string;
+  desc: string;
+  category: string;
 }
 
 export interface ListRecord {
@@ -46,6 +76,8 @@ export interface ListRecord {
   updatedAt: string;
   lastUpdated: string | null;
   lastError: ListErrorInfo | null;
+  /** Metadatos de la última descarga de guía XMLTV (ausente si nunca se descargó). */
+  epg?: EpgMeta;
 }
 
 export interface GroupRecord {
@@ -147,6 +179,8 @@ export interface SecretXtream {
   server: string;
   username: string;
   password: string;
+  /** URL opcional de guía XMLTV manual (por defecto se usa `xmltv.php` del servidor). */
+  epgUrl?: string;
 }
 
 export interface VaultKdfParams {

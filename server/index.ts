@@ -37,6 +37,24 @@ app.use((req, res, next) => {
   next();
 });
 
+// TEMP DIAG: recepción de diagnóstico del navegador (eliminar tras investigar).
+app.post('/__diag', (req, res) => {
+  const chunks: Buffer[] = [];
+  req.on('data', (chunk: Buffer) => chunks.push(chunk));
+  req.on('end', () => {
+    try {
+      const ua = String(req.headers['user-agent'] ?? '');
+      const target = /firefox/i.test(ua) ? 'live-diag-firefox.json' : 'live-diag-other.json';
+      fs.mkdirSync(path.join(rootDir, 'scripts', 'out'), { recursive: true });
+      fs.writeFileSync(path.join(rootDir, 'scripts', 'out', target), Buffer.concat(chunks));
+    } catch {
+      // ignorar
+    }
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.end('ok');
+  });
+});
+
 app.get('/proxy/health', (_req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');

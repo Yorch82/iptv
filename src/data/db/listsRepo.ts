@@ -19,14 +19,19 @@ export async function patchList(id: string, patch: Partial<ListRecord>): Promise
   await db.lists.update(id, patch);
 }
 
-/** Borra la lista junto con todo su catálogo (todas las generaciones) y overrides. */
+/** Borra la lista junto con todo su catálogo (todas las generaciones), EPG y overrides. */
 export async function deleteListData(listId: string): Promise<void> {
-  await db.transaction('rw', [db.lists, db.groups, db.items, db.series, db.episodes, db.overrides], async () => {
-    await db.lists.delete(listId);
-    await db.groups.where('listId').equals(listId).delete();
-    await db.items.where('listId').equals(listId).delete();
-    await db.series.where('listId').equals(listId).delete();
-    await db.episodes.where('listId').equals(listId).delete();
-    await db.overrides.where('listId').equals(listId).delete();
-  });
+  await db.transaction(
+    'rw',
+    [db.lists, db.groups, db.items, db.series, db.episodes, db.overrides, db.epgPrograms],
+    async () => {
+      await db.lists.delete(listId);
+      await db.groups.where('listId').equals(listId).delete();
+      await db.items.where('listId').equals(listId).delete();
+      await db.series.where('listId').equals(listId).delete();
+      await db.episodes.where('listId').equals(listId).delete();
+      await db.overrides.where('listId').equals(listId).delete();
+      await db.epgPrograms.where('listId').equals(listId).delete();
+    },
+  );
 }

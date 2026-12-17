@@ -31,6 +31,8 @@ export interface SyncResult {
   listId: string;
   generation: string;
   counts: ListCounts;
+  /** URL de guía XMLTV encontrada en la cabecera `#EXTM3U` (solo listas M3U). */
+  discoveredEpgUrl: string | null;
 }
 
 export type SyncWorkerInMessage = { type: 'start'; job: SyncJob };

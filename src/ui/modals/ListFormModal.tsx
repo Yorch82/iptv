@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   AlertCircle,
+  CalendarClock,
   FileCheck2,
   FileUp,
   Link2,
@@ -28,6 +29,7 @@ import type { SourceType } from '../../domain/models';
 import { formatBytes, isHttpUrl } from '../../domain/text';
 import { useDialogStore, type ListFormRequest } from '../../state/dialogStore';
 import {
+  readEpgSecret,
   readUrlSecret,
   readXtreamSecret,
   useListsStore,
@@ -74,7 +76,7 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
   const createXtreamList = useListsStore((state) => state.createXtreamList);
   const updateUrlList = useListsStore((state) => state.updateUrlList);
   const updateXtreamList = useListsStore((state) => state.updateXtreamList);
-  const renameList = useListsStore((state) => state.renameList);
+  const updateFileList = useListsStore((state) => state.updateFileList);
 
   const editListId = request.mode === 'edit' ? request.listId : null;
   const initialList = editListId ? lists.find((item) => item.id === editListId) : undefined;
@@ -91,15 +93,19 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
   const [server, setServer] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [epgUrl, setEpgUrl] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [loadingSecret, setLoadingSecret] = useState(
-    isEdit && initialList !== undefined && initialList.sourceType !== 'm3u-file',
+    isEdit &&
+      initialList !== undefined &&
+      (initialList.sourceType !== 'm3u-file' || Boolean(initialList.sourceMeta.epgUrlSource)),
   );
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const nameTouched = useRef(isEdit);
+  const epgTouched = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
   const nameId = `${baseId}-name`;
@@ -107,6 +113,7 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
   const serverId = `${baseId}-server`;
   const userInputId = `${baseId}-username`;
   const fileId = `${baseId}-file`;
+  const epgId = `${baseId}-epg`;
   const hintId = `${baseId}-hint`;
 
   // En modo edición (URL/Xtream) se piden los secretos descifrados una sola vez al abrir.
@@ -117,7 +124,7 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
       close();
       return;
     }
-    if (list.sourceType === 'm3u-file') {
+    if (list.sourceType === 'm3u-file' && !list.sourceMeta.epgUrlSource) {
       setLoadingSecret(false);
       return;
     }
@@ -127,16 +134,21 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
       try {
         await useVaultStore
           .getState()
-          .ensureUnlocked('Desbloquea la caja fuerte para editar las credenciales de esta lista.');
+          .ensureUnlocked(
+            list.sourceType === 'm3u-file'
+              ? 'Desbloquea la caja fuerte para editar la guía XMLTV de esta lista.'
+              : 'Desbloquea la caja fuerte para editar las credenciales de esta lista.',
+          );
         if (cancelled) return;
 
         if (list.sourceType === 'm3u-url') {
           const value = readUrlSecret(list.secretRef);
           setUrl(value ?? '');
+          setEpgUrl(readEpgSecret(list.secretRef) ?? '');
           if (!value) {
             setFormError('No se encontró la URL guardada. Introdúcela de nuevo para cifrarla.');
           }
-        } else {
+        } else if (list.sourceType === 'xtream') {
           const secret = readXtreamSecret(list.secretRef);
           if (secret) {
             setServer(secret.server);
@@ -145,6 +157,9 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
           } else {
             setFormError('No se encontraron las credenciales guardadas. Introdúcelas de nuevo.');
           }
+          setEpgUrl(readEpgSecret(list.secretRef) ?? '');
+        } else {
+          setEpgUrl(readEpgSecret(list.secretRef) ?? '');
         }
       } catch (error) {
         if (cancelled) return;
@@ -201,6 +216,10 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
   };
 
   const validateCommon = (): boolean => {
+    if (epgUrl.trim() && !isHttpUrl(epgUrl)) {
+      setFormError('La URL de la guía XMLTV debe empezar por http:// o https:// y ser válida.');
+      return false;
+    }
     if (tab === 'm3u-url') {
       if (!url.trim()) {
         setFormError('Introduce la URL de la lista M3U.');
@@ -249,6 +268,9 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
     if (!validateCommon()) return;
 
     setSubmitting(true);
+    // Al editar, una guía que el usuario no ha tocado se conserva tal cual (incluida la detectada en la M3U).
+    const epgUpdate = epgTouched.current ? epgUrl : undefined;
+    const epgCreate = epgUrl.trim() ? epgUrl : undefined;
     try {
       if (request.mode === 'edit') {
         if (!editListId) {
@@ -256,19 +278,19 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
           return;
         }
         if (initialList?.sourceType === 'm3u-url') {
-          await updateUrlList(editListId, { name, url });
+          await updateUrlList(editListId, { name, url, epgUrl: epgUpdate });
         } else if (initialList?.sourceType === 'xtream') {
-          await updateXtreamList(editListId, { name, server, username, password });
+          await updateXtreamList(editListId, { name, server, username, password, epgUrl: epgUpdate });
         } else {
-          await renameList(editListId, name);
+          await updateFileList(editListId, { name, epgUrl: epgUpdate });
         }
       } else if (tab === 'm3u-url') {
-        await createUrlList({ name, url });
+        await createUrlList({ name, url, epgUrl: epgCreate });
       } else if (tab === 'm3u-file') {
         if (!file) return;
-        await createFileList({ name, file });
+        await createFileList({ name, file, epgUrl: epgCreate });
       } else {
-        await createXtreamList({ name, server, username, password });
+        await createXtreamList({ name, server, username, password, epgUrl: epgCreate });
       }
       close();
     } catch (error) {
@@ -279,11 +301,7 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
   };
 
   const busy = submitting || loadingSecret;
-  const submitLabel = isEdit
-    ? isFileEdit
-      ? 'Guardar nombre'
-      : 'Guardar cambios'
-    : 'Añadir y cargar';
+  const submitLabel = isEdit ? 'Guardar cambios' : 'Añadir y cargar';
 
   const namePlaceholder =
     tab === 'm3u-url'
@@ -299,8 +317,8 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
       subtitle={
         isEdit
           ? isFileEdit
-            ? 'Cambia el nombre con el que se muestra esta lista local.'
-            : 'Actualiza el nombre o la fuente. Si cambias la fuente, se volverá a cargar.'
+            ? 'Cambia el nombre o la guía XMLTV de esta lista local.'
+            : 'Actualiza el nombre, la fuente o la guía XMLTV. Si cambias la fuente, se volverá a cargar.'
           : 'Solo se reproduce lo que tú aportas: Butaca no incluye canales ni contenido.'
       }
       icon={isEdit ? <PencilLine size={20} /> : <ListPlus size={20} />}
@@ -555,6 +573,36 @@ function ListFormDialog({ request }: { request: ListFormRequest }) {
                 </p>
               </>
             )}
+
+            <div className="field">
+              <label htmlFor={epgId} className="field-label">
+                Guía XMLTV <span className="field-optional">(opcional)</span>
+              </label>
+              <div className="input-with-icon">
+                <CalendarClock size={17} aria-hidden="true" className="input-icon" />
+                <input
+                  id={epgId}
+                  type="url"
+                  inputMode="url"
+                  className="input input--with-icon"
+                  value={epgUrl}
+                  onChange={(event) => {
+                    epgTouched.current = true;
+                    setEpgUrl(event.target.value);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="https://ejemplo.com/guia.xml"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={submitting || loadingSecret}
+                  data-testid="list-epg-input"
+                />
+              </div>
+              <p className="field-hint">
+                Déjalo vacío para detectarla en la cabecera de tu M3U (x-tvg-url) o usar la guía de
+                Xtream. Si contiene tokens se guarda cifrada en la caja fuerte.
+              </p>
+            </div>
 
             {formError && (
               <div className="alert alert--error" role="alert" data-testid="list-form-error">

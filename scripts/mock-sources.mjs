@@ -29,7 +29,7 @@ const MEDIA_TYPES = {
   '.png': 'image/png',
 };
 
-const mediaPlaylist = `#EXTM3U
+const mediaPlaylist = `#EXTM3U x-tvg-url="http://127.0.0.1:${PORT}/guia.xml"
 # Lista sintética con medios locales generados por scripts/generate-demo-media.mjs
 #EXTINF:-1 tvg-id="media.hls" tvg-logo="http://127.0.0.1:${PORT}/media/poster.jpg" group-title="Media | Directo",Canal HLS (demo)
 http://127.0.0.1:${PORT}/media/hls/demo.m3u8
@@ -53,7 +53,7 @@ http://127.0.0.1:${PORT}/media/demo.mp4
 http://127.0.0.1:${PORT}/media/demo.mp4
 `;
 
-const smallPlaylist = `#EXTM3U x-tvg-url="http://epg.example.invalid/guia.xml"
+const smallPlaylist = `#EXTM3U x-tvg-url="http://127.0.0.1:${PORT}/guia.xml"
 # Lista sintética de pruebas (12 entradas, sin contenido real)
 #EXTINF:-1 tvg-id="c1" tvg-name="Canal Uno" tvg-logo="http://img.example.invalid/no-existe-1.png" group-title="General",Canal Uno HD
 http://stream.example.invalid/live/demo/demo/101.ts
@@ -80,6 +80,79 @@ http://stream.example.invalid/series/demo/demo/303.mp4
 #EXTINF:-1 tvg-id="s2" group-title="Series | Comedia",Otra Serie 1x02 Segunda parte
 http://stream.example.invalid/series/demo/demo/304.mp4
 `;
+
+// -----------------------------------------------------------------------------
+// Guía XMLTV sintética (siempre relativa a la hora actual para que «ahora» exista)
+// -----------------------------------------------------------------------------
+
+const EPG_MEDIA_CHANNELS = [
+  ['media.hls', 'Canal HLS (demo)'],
+  ['media.ts', 'Canal MPEG-TS (demo)'],
+  ['media.hls2', 'Canal HLS 2 (demo)'],
+  ['media.multi', 'Canal HLS multi-audio (demo)'],
+  ['media.caido', 'Canal caído (demo)'],
+  ['c1', 'Canal Uno HD'],
+  ['c2', 'Canal Dos'],
+  ['c3', 'Canal Tres Sport'],
+  ['c4', 'Canal 24 Noticias'],
+  ['c5', 'Canal Cinco'],
+];
+
+const EPG_XTREAM_CHANNELS = [
+  ['xt.1', 'Canal Xtream Uno'],
+  ['xt.2', 'Canal Xtream Dos'],
+];
+
+const EPG_TITLES = [
+  'Cine de prueba',
+  'Documental sintético',
+  'Serie de prueba',
+  'Magacín de la mañana',
+  'Deportes en directo',
+  'Película de sobremesa',
+  'Concierto demo',
+  'Reportaje del día',
+];
+
+function xmltvDate(ms) {
+  const d = new Date(ms);
+  const p = (value) => String(value).padStart(2, '0');
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())} +0000`;
+}
+
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildXmltv(channels, { pastBlocks = 1, futureBlocks = 5, blockMs = 2 * 60 * 60 * 1000 } = {}) {
+  const now = Date.now();
+  const base = Math.floor(now / blockMs) * blockMs;
+  const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<tv generator-info-name="Butaca mock">'];
+  for (const [id, name] of channels) {
+    lines.push(`  <channel id="${escapeXml(id)}"><display-name lang="es">${escapeXml(name)}</display-name></channel>`);
+  }
+  channels.forEach(([id, name], channelIndex) => {
+    for (let block = -pastBlocks; block <= futureBlocks; block += 1) {
+      const start = base + block * blockMs;
+      const stop = start + blockMs;
+      const titleIndex = (block + pastBlocks + channelIndex) % EPG_TITLES.length;
+      const title = EPG_TITLES[titleIndex];
+      lines.push(
+        `  <programme start="${xmltvDate(start)}" stop="${xmltvDate(stop)}" channel="${escapeXml(id)}">` +
+          `<title lang="es">${escapeXml(title)}</title>` +
+          `<desc lang="es">Programa sintético de prueba para ${escapeXml(name)}.</desc>` +
+          `<category lang="es">Prueba</category>` +
+          `</programme>`,
+      );
+    }
+  });
+  lines.push('</tv>');
+  return lines.join('\n');
+}
 
 const xtreamCategories = {
   get_live_categories: [
@@ -317,6 +390,25 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/guia.xml') {
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(buildXmltv(EPG_MEDIA_CHANNELS));
+    return;
+  }
+
+  if (url.pathname === '/xmltv.php') {
+    const username = url.searchParams.get('username');
+    const password = url.searchParams.get('password');
+    if (username !== 'demo' || password !== 'demo1234') {
+      res.writeHead(401, { 'Content-Type': 'application/xml; charset=utf-8' });
+      res.end('<tv generator-info-name="Butaca mock"></tv>');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(buildXmltv(EPG_XTREAM_CHANNELS));
+    return;
+  }
+
   if (url.pathname === '/lista.m3u') {
     res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(smallPlaylist);
@@ -384,6 +476,7 @@ const server = http.createServer((req, res) => {
         `Lista 100k:  http://127.0.0.1:${PORT}/lista-100k.m3u (requiere npm run generate:m3u)`,
         `Lista media: http://127.0.0.1:${PORT}/lista-media.m3u (requiere node scripts/generate-demo-media.mjs)`,
         `HTML roto:   http://127.0.0.1:${PORT}/lista-rota.html`,
+        `Guía XMLTV:  http://127.0.0.1:${PORT}/guia.xml · Xtream: http://127.0.0.1:${PORT}/xmltv.php`,
         `Xtream:      servidor http://127.0.0.1:${PORT} · usuario demo · contraseña demo1234`,
         `HLS:         http://127.0.0.1:${PORT}/hls/master.m3u8`,
         `Range:       http://127.0.0.1:${PORT}/video.bin`,

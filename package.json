@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "generate:m3u": "node scripts/generate-m3u.mjs",
     "generate:media": "node scripts/generate-demo-media.mjs",
-    "mock:sources": "node scripts/mock-sources.mjs"
+    "mock:sources": "node scripts/mock-sources.mjs",
+    "generate:icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",

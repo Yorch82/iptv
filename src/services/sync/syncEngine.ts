@@ -6,6 +6,7 @@ import {
   XtreamClient,
   type XtreamRaw,
 } from '../../data/sources/xtreamClient';
+import { pickHeaderEpgUrl } from '../../domain/epg';
 import { AppError, errorToInfo, toAppError } from '../../domain/errors';
 import type { ListCounts } from '../../domain/models';
 import { formatBytes } from '../../domain/text';
@@ -100,6 +101,11 @@ class M3uIngestor {
   get firstNonEmptyLine(): string {
     return this.parser.result.firstNonEmptyLine;
   }
+
+  /** URL de guía XMLTV declarada en la cabecera de la lista, si existe. */
+  get epgUrl(): string | null {
+    return pickHeaderEpgUrl(this.parser.result.header.attrs);
+  }
 }
 
 function readChunkWithTimeout(
@@ -131,7 +137,7 @@ async function ingestM3uUrl(
   onProgress: (progress: SyncProgress) => void,
   deps: SyncDeps,
   proxyToken?: string,
-): Promise<void> {
+): Promise<string | null> {
   const fetchImpl = deps.fetchImpl ?? ((...args) => fetch(...args));
   const proxyBase = deps.proxyBase ?? '/proxy';
   const headerTimeoutMs = deps.headerTimeoutMs ?? DEFAULT_HEADER_TIMEOUT_MS;
@@ -244,6 +250,7 @@ async function ingestM3uUrl(
     bytes,
     totalBytes,
   });
+  return ingestor.epgUrl;
 }
 
 // -----------------------------------------------------------------------------
@@ -254,7 +261,7 @@ async function ingestM3uFile(
   source: Extract<SyncSource, { type: 'm3u-file' }>,
   builder: CatalogBuilder,
   onProgress: (progress: SyncProgress) => void,
-): Promise<void> {
+): Promise<string | null> {
   onProgress({ phase: 'prepare', percent: 2, message: 'Leyendo archivo…' });
   const file = source.file;
   if (!file || file.size === 0) {
@@ -295,6 +302,7 @@ async function ingestM3uFile(
 
   await ingestor.finish();
   if (ingestor.entryCount === 0) throw emptyFormatError(ingestor.firstNonEmptyLine);
+  return ingestor.epgUrl;
 }
 
 // -----------------------------------------------------------------------------
@@ -420,15 +428,16 @@ export async function runSyncJob(
 
   let committed = false;
   let counts: ListCounts | null = null;
+  let discoveredEpgUrl: string | null = null;
 
   try {
     // Restos de un intento anterior con la misma generación (no toca la generación activa).
     await deleteGeneration(job.listId, job.generation);
 
     if (job.source.type === 'm3u-url') {
-      await ingestM3uUrl(job.source, builder, onProgress, deps, job.proxyToken);
+      discoveredEpgUrl = await ingestM3uUrl(job.source, builder, onProgress, deps, job.proxyToken);
     } else if (job.source.type === 'm3u-file') {
-      await ingestM3uFile(job.source, builder, onProgress);
+      discoveredEpgUrl = await ingestM3uFile(job.source, builder, onProgress);
     } else {
       await ingestXtream(job.source, builder, onProgress, deps, job.proxyToken);
     }
@@ -479,5 +488,5 @@ export async function runSyncJob(
   }
 
   onProgress({ phase: 'done', percent: 100, message: 'Lista actualizada' });
-  return { listId: job.listId, generation: job.generation, counts };
+  return { listId: job.listId, generation: job.generation, counts, discoveredEpgUrl };
 }

@@ -462,6 +462,7 @@ function LibraryExperience({ list, generation }: { list: ListRecord; generation:
                     aria-label={`Quitar ${title} de continuar viendo`}
                     title="Quitar de continuar viendo"
                     data-testid="continue-remove"
+                    data-spatial-skip="true"
                   >
                     <X size={15} aria-hidden="true" />
                   </button>

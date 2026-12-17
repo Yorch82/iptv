@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -37,7 +38,9 @@ import {
 import type { ListRecord } from '../../domain/models';
 import { getProxyToken, setProxyToken } from '../../services/proxyConfig';
 import { checkProxyHealth } from '../../services/proxyClient';
+import { epgOrigin } from '../../services/epg/epgSource';
 import { useDialogStore } from '../../state/dialogStore';
+import { useEpgStore, type EpgJobState } from '../../state/epgStore';
 import { useListsStore, type SyncState } from '../../state/listsStore';
 import { useUiStore, type ThemePreference } from '../../state/uiStore';
 import { useVaultStore } from '../../state/vaultStore';
@@ -59,6 +62,9 @@ export function SettingsScreen() {
   const refreshList = useListsStore((state) => state.refreshList);
   const cancelSync = useListsStore((state) => state.cancelSync);
   const deleteList = useListsStore((state) => state.deleteList);
+  const epgStates = useEpgStore((state) => state.states);
+  const refreshEpg = useEpgStore((state) => state.refreshEpg);
+  const cancelEpg = useEpgStore((state) => state.cancelEpg);
   const openAddList = useDialogStore((state) => state.openAddList);
   const openEditList = useDialogStore((state) => state.openEditList);
   const pushToast = useUiStore((state) => state.pushToast);
@@ -232,6 +238,9 @@ export function SettingsScreen() {
                   list={list}
                   active={list.id === activeListId}
                   syncState={syncStates[list.id]}
+                  epgState={epgStates[list.id]}
+                  onRefreshEpg={() => void refreshEpg(list.id)}
+                  onCancelEpg={() => cancelEpg(list.id)}
                   onActivate={() => handleActivate(list)}
                   onRefresh={() => void handleRefresh(list)}
                   onPickFile={(file) => void handleRefreshFile(list, file)}
@@ -433,10 +442,125 @@ export function SettingsScreen() {
   );
 }
 
+function epgSourceLabel(list: ListRecord): string | null {
+  const origin = epgOrigin(list);
+  if (!origin) return null;
+  if (origin === 'xtream') return 'Xtream · xmltv.php';
+  if (origin === 'header') return 'Detectada en la lista M3U';
+  return 'URL personalizada';
+}
+
+interface EpgSummaryProps {
+  list: ListRecord;
+  state: EpgJobState | undefined;
+  onRefresh: () => void;
+  onCancel: () => void;
+}
+
+function EpgSummary({ list, state, onRefresh, onCancel }: EpgSummaryProps) {
+  const origin = epgOrigin(list);
+  const running = state?.status === 'running';
+  const epg = list.epg;
+  const sourceLabel = epgSourceLabel(list);
+  const host = list.sourceMeta.epgSourceHost ?? epg?.sourceHost ?? null;
+
+  if (!origin) {
+    return (
+      <div className="list-epg list-epg--off" data-testid="epg-status" data-epg-state="none">
+        <span className="list-epg-icon">
+          <CalendarClock size={15} aria-hidden="true" />
+        </span>
+        <p className="list-epg-text">
+          Sin guía XMLTV. Añade una URL de guía al editar la lista o incluye <code>x-tvg-url</code> en
+          tu M3U.
+        </p>
+      </div>
+    );
+  }
+
+  const percent = running ? (state?.progress?.percent ?? null) : null;
+  const lastError = epg?.lastError ?? (state?.status === 'error' ? state.error : null);
+  const stateAttr = running ? 'running' : lastError ? 'error' : epg?.status === 'ok' ? 'ok' : 'idle';
+
+  return (
+    <div className="list-epg" data-testid="epg-status" data-epg-state={stateAttr}>
+      <span className="list-epg-icon">
+        <CalendarClock size={15} aria-hidden="true" />
+      </span>
+      <div className="list-epg-body">
+        <p className="list-epg-title">
+          Guía XMLTV
+          <span className="list-epg-source">
+            {sourceLabel}
+            {host ? ` · ${host}` : ''}
+          </span>
+        </p>
+        {running && state?.progress ? (
+          <>
+            <p className="list-epg-detail" data-testid="epg-progress">
+              {state.progress.message}
+            </p>
+            <div
+              className={`list-epg-bar${percent === null ? ' is-indeterminate' : ''}`}
+              role="progressbar"
+              aria-label="Progreso de la guía XMLTV"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent ?? undefined}
+            >
+              <span style={percent === null ? undefined : { width: `${Math.max(2, percent)}%` }} />
+            </div>
+          </>
+        ) : epg?.status === 'ok' && epg.updatedAt ? (
+          <p className="list-epg-detail" data-testid="epg-summary">
+            {pluralize(epg.channelCount, 'canal', 'canales')} · {formatCount(epg.programCount)}{' '}
+            {epg.programCount === 1 ? 'programa' : 'programas'} · actualizada{' '}
+            {formatRelativeTime(epg.updatedAt)}
+          </p>
+        ) : lastError ? (
+          <p className="list-epg-detail list-epg-detail--error" data-testid="epg-error">
+            {lastError.message}
+          </p>
+        ) : (
+          <p className="list-epg-detail">Guía disponible, sin descargar todavía.</p>
+        )}
+        {!running && epg?.status === 'ok' && epg.lastError && (
+          <p className="list-epg-detail list-epg-detail--error">
+            El último intento falló: {epg.lastError.message}
+          </p>
+        )}
+      </div>
+      {running ? (
+        <button
+          type="button"
+          className="btn btn--ghost btn--sm"
+          onClick={onCancel}
+          data-testid="epg-cancel"
+        >
+          Cancelar
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn btn--ghost btn--sm"
+          onClick={onRefresh}
+          data-testid="epg-refresh"
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          Actualizar guía
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface ListCardProps {
   list: ListRecord;
   active: boolean;
   syncState: SyncState | undefined;
+  epgState: EpgJobState | undefined;
+  onRefreshEpg: () => void;
+  onCancelEpg: () => void;
   onActivate: () => void;
   onRefresh: () => void;
   onPickFile: (file: File | undefined) => void;
@@ -449,6 +573,9 @@ function ListCard({
   list,
   active,
   syncState,
+  epgState,
+  onRefreshEpg,
+  onCancelEpg,
   onActivate,
   onRefresh,
   onPickFile,
@@ -526,6 +653,8 @@ function ListCard({
       ) : (
         !running && <p className="list-no-catalog">Todavía no hay catálogo descargado para esta lista.</p>
       )}
+
+      <EpgSummary list={list} state={epgState} onRefresh={onRefreshEpg} onCancel={onCancelEpg} />
 
       {running && syncState && <SyncProgressPanel state={syncState} onCancel={onCancel} />}
 

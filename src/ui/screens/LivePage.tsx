@@ -1,8 +1,11 @@
 import { ChevronRight, RefreshCw, Tv } from 'lucide-react';
+import { formatEpgClock, formatEpgRange, normalizeEpgChannelId } from '../../domain/epg';
 import { pluralize } from '../../domain/format';
 import type { CatalogItemRecord, GroupRecord, ListRecord } from '../../domain/models';
+import type { NowNext } from '../../services/epg/epgQueries';
 import { useCatalogStore } from '../../state/catalogStore';
 import { useCatalogGroups, usePagedItems } from '../../state/catalogHooks';
+import { usePageEpg } from '../../state/epgHooks';
 import { favoriteInputFromItem } from '../../state/libraryActions';
 import { useFavoriteKeys } from '../../state/libraryHooks';
 import { usePlayerStore } from '../../state/playerStore';
@@ -38,6 +41,55 @@ function ChannelLogo({ item, size = 'md' }: { item: CatalogItemRecord; size?: 's
         variant="logo"
         fallback={<span className="channel-initial">{initial}</span>}
       />
+    </span>
+  );
+}
+
+function ChannelEpgRow({ epg }: { epg: NowNext | undefined }) {
+  if (!epg?.now) return null;
+  const now = epg.now;
+  const next = epg.next;
+  const fullText = `Ahora: ${now.title} (${formatEpgRange(now.start, now.end)})${
+    next ? ` · Después: ${next.title} (${formatEpgClock(next.start)})` : ''
+  }`;
+  return (
+    <span className="channel-row-epg" data-testid="channel-epg" title={fullText}>
+      <span className="channel-epg-now" data-testid="epg-now">
+        <span className="channel-epg-tag">Ahora</span>
+        <span className="channel-epg-title">{now.title}</span>
+        <span className="channel-epg-time">{formatEpgRange(now.start, now.end)}</span>
+      </span>
+      {next && (
+        <span className="channel-epg-next" data-testid="epg-next">
+          <span className="channel-epg-sep" aria-hidden="true">
+            ·
+          </span>
+          <span className="channel-epg-tag channel-epg-tag--next">Después</span>
+          <span className="channel-epg-next-title">{next.title}</span>
+          <span className="channel-epg-time">{formatEpgClock(next.start)}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ChannelEpgCard({ epg }: { epg: NowNext | undefined }) {
+  if (!epg?.now) return null;
+  const now = epg.now;
+  const next = epg.next;
+  return (
+    <span className="channel-card-epg" data-testid="channel-epg">
+      <span className="channel-card-epg-now" data-testid="epg-now">
+        <span className="channel-epg-tag">Ahora</span>
+        <span className="channel-epg-title">{now.title}</span>
+      </span>
+      <span className="channel-epg-time">{formatEpgRange(now.start, now.end)}</span>
+      {next && (
+        <span className="channel-card-epg-next" data-testid="epg-next">
+          <span className="channel-epg-tag channel-epg-tag--next">Después</span>
+          <span className="channel-epg-next-title">{next.title}</span>
+        </span>
+      )}
     </span>
   );
 }
@@ -79,6 +131,7 @@ function LiveCatalog({ list, generation }: { list: ListRecord; generation: strin
     pageSize,
     enabled: !groupsLoading && !groupsError,
   });
+  const epgMap = usePageEpg(list.id, page.records, Boolean(list.epg?.updatedAt));
 
   const total = selectedGroup ? selectedGroup.count : list.counts.live;
 
@@ -192,59 +245,67 @@ function LiveCatalog({ list, generation }: { list: ListRecord; generation: strin
             <>
               {viewMode === 'grid' ? (
                 <div className="channel-grid" data-testid="channel-grid">
-                  {page.records.map((item) => (
-                    <div key={item.id} className="channel-card-wrap">
-                      <button
-                        type="button"
-                        className="channel-card"
-                        onClick={() => playChannel(item)}
-                        data-testid="channel-card"
-                        data-name={item.name}
-                      >
-                        <ChannelLogo item={item} size="lg" />
-                        <span className="channel-card-name">{item.name}</span>
-                        <span className="channel-card-group">{item.groupName}</span>
-                      </button>
-                      <FavoriteButton
-                        active={favoriteKeys.has(item.stableKey)}
-                        onToggle={() => handleFavorite(item)}
-                        labelAdd={`Añadir ${item.name} a favoritos`}
-                        labelRemove={`Quitar ${item.name} de favoritos`}
-                      />
-                    </div>
-                  ))}
+                  {page.records.map((item) => {
+                    const epg = item.tvgId ? epgMap.get(normalizeEpgChannelId(item.tvgId)) : undefined;
+                    return (
+                      <div key={item.id} className="channel-card-wrap">
+                        <button
+                          type="button"
+                          className="channel-card"
+                          onClick={() => playChannel(item)}
+                          data-testid="channel-card"
+                          data-name={item.name}
+                        >
+                          <ChannelLogo item={item} size="lg" />
+                          <span className="channel-card-name">{item.name}</span>
+                          <span className="channel-card-group">{item.groupName}</span>
+                          <ChannelEpgCard epg={epg} />
+                        </button>
+                        <FavoriteButton
+                          active={favoriteKeys.has(item.stableKey)}
+                          onToggle={() => handleFavorite(item)}
+                          labelAdd={`Añadir ${item.name} a favoritos`}
+                          labelRemove={`Quitar ${item.name} de favoritos`}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="channel-list" data-testid="channel-list">
-                  {page.records.map((item) => (
-                    <div key={item.id} className="channel-row-wrap">
-                      <button
-                        type="button"
-                        className="channel-row"
-                        onClick={() => playChannel(item)}
-                        data-testid="channel-row"
-                        data-name={item.name}
-                      >
-                        <ChannelLogo item={item} />
-                        <span className="channel-row-text">
-                          <span className="channel-row-name">{item.name}</span>
-                          <span className="channel-row-group">{item.groupName}</span>
-                        </span>
-                        <span className="channel-row-badge">
-                          <span className="live-dot" aria-hidden="true" />
-                          Directo
-                        </span>
-                        <ChevronRight size={18} className="channel-row-chevron" aria-hidden="true" />
-                      </button>
-                      <FavoriteButton
-                        variant="row"
-                        active={favoriteKeys.has(item.stableKey)}
-                        onToggle={() => handleFavorite(item)}
-                        labelAdd={`Añadir ${item.name} a favoritos`}
-                        labelRemove={`Quitar ${item.name} de favoritos`}
-                      />
-                    </div>
-                  ))}
+                  {page.records.map((item) => {
+                    const epg = item.tvgId ? epgMap.get(normalizeEpgChannelId(item.tvgId)) : undefined;
+                    return (
+                      <div key={item.id} className="channel-row-wrap">
+                        <button
+                          type="button"
+                          className="channel-row"
+                          onClick={() => playChannel(item)}
+                          data-testid="channel-row"
+                          data-name={item.name}
+                        >
+                          <ChannelLogo item={item} />
+                          <span className="channel-row-text">
+                            <span className="channel-row-name">{item.name}</span>
+                            <span className="channel-row-group">{item.groupName}</span>
+                            <ChannelEpgRow epg={epg} />
+                          </span>
+                          <span className="channel-row-badge">
+                            <span className="live-dot" aria-hidden="true" />
+                            Directo
+                          </span>
+                          <ChevronRight size={18} className="channel-row-chevron" aria-hidden="true" />
+                        </button>
+                        <FavoriteButton
+                          variant="row"
+                          active={favoriteKeys.has(item.stableKey)}
+                          onToggle={() => handleFavorite(item)}
+                          labelAdd={`Añadir ${item.name} a favoritos`}
+                          labelRemove={`Quitar ${item.name} de favoritos`}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               <LoadMoreSentinel

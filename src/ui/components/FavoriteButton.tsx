@@ -33,6 +33,7 @@ export function FavoriteButton({
       title={active ? labelRemove : labelAdd}
       onClick={handleClick}
       data-testid={testId}
+      {...(variant === 'overlay' ? { 'data-spatial-skip': 'true' } : {})}
     >
       <Heart size={17} fill={active ? 'currentColor' : 'none'} aria-hidden="true" />
     </button>

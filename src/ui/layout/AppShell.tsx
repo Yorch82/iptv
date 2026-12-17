@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useListsStore } from '../../state/listsStore';
+import { useSpatialNavigation } from '../../state/useSpatialNavigation';
 import { useUiStore } from '../../state/uiStore';
 import { useVaultStore } from '../../state/vaultStore';
 import { Brand } from '../components/Logo';
@@ -134,6 +135,7 @@ export function AppShell() {
   const allNav = [...PRIMARY_NAV, SETTINGS_NAV];
   const navigate = useNavigate();
   const location = useLocation();
+  useSpatialNavigation();
 
   // Atajo global Ctrl/Cmd+K para abrir el buscador (salvo con reproductor o modal abiertos).
   useEffect(() => {

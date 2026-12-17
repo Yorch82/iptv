@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type {
   CatalogItemRecord,
   EpisodeRecord,
+  EpgProgramRecord,
   FavoriteRecord,
   GroupOverrideRecord,
   GroupRecord,
@@ -39,6 +40,7 @@ export class ButacaDatabase extends Dexie {
   favorites!: Table<FavoriteRecord, string>;
   progress!: Table<ProgressRecord, string>;
   history!: Table<HistoryRecord, string>;
+  epgPrograms!: Table<EpgProgramRecord, string>;
 
   constructor(name = 'butaca') {
     super(name);
@@ -108,6 +110,24 @@ export class ButacaDatabase extends Dexie {
             }
           });
       });
+
+    // v4: guía XMLTV por lista (programas con ventana horaria limitada).
+    this.version(4).stores({
+      lists: 'id, name, activeGeneration, createdAt, updatedAt',
+      groups: 'id, listId, [listId+generation], [listId+generation+kind]',
+      items:
+        'id, listId, stableKey, [listId+generation], [listId+generation+kind], [listId+generation+groupId], [listId+generation+kind+order], [listId+generation+groupId+order], kind, nameNorm',
+      series:
+        'id, listId, stableKey, [listId+generation], [listId+generation+groupId], [listId+generation+order], [listId+generation+groupId+order], nameNorm, xtreamSeriesId',
+      episodes: 'id, listId, stableKey, [listId+generation], seriesId, [seriesId+season+episode]',
+      overrides: 'id, listId, groupKey',
+      vault: 'id',
+      favorites: 'id, listId, stableKey, entityType, [listId+entityType], createdAt',
+      progress: 'id, listId, stableKey, kind, seriesStableKey, updatedAt',
+      history: 'id, listId, stableKey, entityType, lastWatchedAt, [listId+entityType]',
+      epgPrograms:
+        'id, listId, runId, [listId+channelId+start], [listId+start]',
+    });
   }
 }
 

@@ -2,7 +2,7 @@
 
 Butaca es un reproductor IPTV que **solo reproduce las listas que aporta el usuario**. No incluye canales, películas, series, listas ni contenido de ningún tipo. Tus listas, tu catálogo y tus credenciales se quedan en tu dispositivo.
 
-> **Estado actual: Fase 4 de 5 completada** — carga de listas (M3U por URL, archivo local y Xtream Codes), caja fuerte cifrada, caché local, navegación por categorías con carátulas, fichas, temporadas/episodios, corrección manual de grupos, **reproductor integrado** (HLS, MPEG-TS, MP4/MKV nativo, controles, pistas, aspecto, zapping y reintentos), **biblioteca personal** (favoritos, «Continuar viendo» con posición guardada e historial reciente) y **buscador global** indexado en un Web Worker. La EPG XMLTV, el service worker/iconos PWA y el pulido final llegan en la Fase 5.
+> **Estado actual: Fase 5 de 5 completada** — carga de listas (M3U por URL, archivo local y Xtream Codes), caja fuerte cifrada, caché local, navegación por categorías con carátulas, fichas, temporadas/episodios, corrección manual de grupos, **reproductor integrado** (HLS, MPEG-TS, MP4/MKV nativo, controles, pistas, aspecto, zapping y reintentos), **biblioteca personal** (favoritos, «Continuar viendo» con posición guardada e historial reciente), **buscador global** indexado en un Web Worker, **guía EPG XMLTV** (ahora/siguiente en Directo y en el reproductor), **PWA instalable con service worker y funcionamiento sin conexión** y **navegación espacial con flechas para mando a distancia**.
 
 ---
 
@@ -10,7 +10,8 @@ Butaca es un reproductor IPTV que **solo reproduce las listas que aporta el usua
 
 - **React + TypeScript + Vite** (PWA instalable) con CSS propio y tokens de diseño (Instrument Serif + Instrument Sans, tema claro/oscuro).
 - **hls.js** (HLS), **mpegts.js** (MPEG-TS sobre HTTP) y `<video>` nativo (MP4/MKV/WebM según el navegador).
-- **IndexedDB (Dexie) + Web Workers + WebCrypto/hash-wasm**: catálogo indexado y paginado, parseo/descarga/reclasificación fuera del hilo principal, caja fuerte cifrada.
+- **IndexedDB (Dexie) + Web Workers + WebCrypto/hash-wasm**: catálogo indexado y paginado, parseo/descarga/reclasificación/EPG/búsqueda fuera del hilo principal, caja fuerte cifrada.
+- **Service worker propio y sin dependencias** (generado en la build con precache versionado), manifest PWA e iconos PNG generados por script.
 - **Node + Express** como proxy local y servidor de la build: resuelve CORS, `Range`, reescritura de HLS y streaming sin bufferizar.
 
 ## Requisitos
@@ -36,7 +37,12 @@ npm start
 # Pruebas y comprobación de tipos
 npm test
 npm run typecheck
+
+# Regenerar los iconos PNG de la PWA (ya incluidos en public/icons)
+npm run generate:icons
 ```
+
+> La PWA (service worker, precache y funcionamiento sin conexión) solo se activa en la build de producción (`npm run build && npm start`). En desarrollo (`npm run dev`) no se registra ningún service worker para evitar cachés obsoletas.
 
 ### Fuentes sintéticas para probar sin contenido real
 
@@ -44,7 +50,8 @@ npm run typecheck
 # Lista M3U pequeña, HLS, Xtream y medios simulados en http://127.0.0.1:8790
 npm run mock:sources
 #   Lista M3U:   http://127.0.0.1:8790/lista.m3u
-#   Lista media: http://127.0.0.1:8790/lista-media.m3u  (requiere generate:media)
+#   Lista media: http://127.0.0.1:8790/lista-media.m3u  (requiere generate:media; incluye x-tvg-url)
+#   Guía XMLTV:  http://127.0.0.1:8790/guia.xml  ·  Xtream: http://127.0.0.1:8790/xmltv.php
 #   HTML roto:   http://127.0.0.1:8790/lista-rota.html
 #   Xtream:      servidor http://127.0.0.1:8790 · usuario demo · contraseña demo1234
 #   HLS:         http://127.0.0.1:8790/hls/master.m3u8
@@ -59,7 +66,7 @@ npm run generate:m3u -- --count 100000
 #   URL en el mock: http://127.0.0.1:8790/lista-100k.m3u
 ```
 
-Los scripts `scripts/mock-sources.mjs`, `scripts/generate-m3u.mjs` y `scripts/generate-demo-media.mjs` son utilidades de desarrollo/pruebas: no forman parte del frontend empaquetado y no se cargan en la app.
+Los scripts `scripts/mock-sources.mjs`, `scripts/generate-m3u.mjs`, `scripts/generate-demo-media.mjs` y `scripts/generate-icons.mjs` son utilidades de desarrollo/pruebas: no forman parte del frontend empaquetado y no se cargan en la app (el generador de iconos solo escribe `public/icons`).
 
 ## Qué incluye
 
@@ -124,14 +131,31 @@ Los scripts `scripts/mock-sources.mjs`, `scripts/generate-m3u.mjs` y `scripts/ge
   - Acceso desde la barra lateral, el botón de búsqueda en móvil y el atajo global `Ctrl/Cmd+K`.
   - Rendimiento medido con la lista sintética de 100.000 entradas (85.000 elementos de catálogo): indexado en ~1,0 s y consultas en 3,5–9,5 ms, incluida una búsqueda amplia con 50.000 coincidencias.
 
+### Fase 5 — EPG XMLTV, PWA instalable y pulido
+
+- **Guía EPG XMLTV (ahora / siguiente)**:
+  - **Parser XMLTV en streaming** (`xmltv.ts`): extrae `<programme>` por trozos según llegan del proxy, tolera comillas simples/dobles, entidades, CDATA, títulos multilingües (prefiere `es`), fechas `YYYYMMDDhhmmss ±ZZZZ` y bloques corruptos. Solo conserva programas dentro de una ventana de **2 h antes a 48 h después** de la descarga.
+  - **Fuentes de la guía**: se detecta automáticamente la cabecera `x-tvg-url` / `url-tvg` / `x-tvg` de las listas M3U; en Xtream se usa `xmltv.php` del servidor con las credenciales cifradas; y en cualquier lista (URL, archivo local o Xtream) puede indicarse una **URL de guía manual** en el alta/edición. La URL de la guía se guarda cifrada en la caja fuerte porque puede contener tokens.
+  - **Descarga en un Web Worker** dedicado con progreso, cancelación y manejo de errores; cada descarga usa un `runId`, de modo que **si la nueva guía falla se conserva la anterior** y solo se registra el error. Al actualizar una lista se refresca la guía automáticamente si hay fuente disponible.
+  - **Dónde se ve**: en **Directo** cada fila y tarjeta muestra «Ahora» (título y franja horaria) y «Después» (siguiente programa) emparejando por `tvg-id` / `epg_channel_id` normalizado; en el **reproductor en directo** la barra superior muestra ahora/siguiente y se actualiza al hacer zapping; en **Ajustes** cada lista muestra el estado de su guía (canales, programas, última actualización, errores) y un botón «Actualizar guía» con progreso y cancelación. La consulta usa el índice compuesto `[listId+channelId+start]` y se refresca cada minuto.
+  - El mock de desarrollo sirve `/guia.xml` (canales de las listas M3U de prueba, incluido `x-tvg-url` en `lista-media.m3u` y `lista.m3u`) y `/xmltv.php` para Xtream, siempre relativo a la hora actual.
+- **PWA instalable con funcionamiento sin conexión**:
+  - **Iconos PNG** 192×192, 512×512, maskable 512×512 y apple-touch-icon 180×180 generados desde el mismo dibujo del favicon con `npm run generate:icons` (script propio sin dependencias), manifest con iconos, categorías y atajos (Directo, Películas, Series, Buscar) y metadatos para iOS/Android.
+  - **Service worker propio** (`dist/sw.js`, generado en `npm run build` con la lista exacta de recursos y una versión derivada de su contenido): precachea el shell y todos los assets con hash (incluidos los workers), navegación **red primero con caída al `index.html` cacheado** (también ante 502/503/504), estáticos caché primero, limpieza de cachés antiguas y `skipWaiting`/`clients.claim`. **Nunca intercepta `/proxy`** ni peticiones externas (streams, listas, EPG, carátulas).
+  - En producción se registra automáticamente y avisa con un toast cuando hay una versión nueva; en desarrollo no se registra. Verificado sirviendo la build con `npm start`: precache de 23 recursos, recarga y navegación SPA (`/buscar`) con el servidor detenido y `/proxy` sin cachear.
+- **Navegación espacial con flechas (mando a distancia / TV)**:
+  - Con las flechas del teclado o mando se recorre cualquier control visible (shell o capa de modal activa) eligiendo el candidato más cercano en esa dirección, prefiriendo los alineados y ignorando botones superpuestos dentro de una tarjeta (como el corazón de las carátulas).
+  - No interfiere con el reproductor (que conserva sus flechas para avance, volumen y zapping), ni con campos de texto, `select` o deslizadores. El foco por flechas añade la clase `.spatial-focus` para garantizar un anillo visible aunque el navegador no aplique `:focus-visible`.
+  - La lógica de selección (`services/a11y/spatialFocus.ts`) es pura y está cubierta con pruebas unitarias.
+
 ## Arquitectura
 
 ```text
 src/
-├─ domain/            # modelos, errores tipados, clasificación, texto, formato y stableKeys.ts (sin React)
+├─ domain/            # modelos, errores tipados, clasificación, texto, formato, epg.ts y stableKeys.ts (sin React)
 ├─ data/
-│  ├─ db/             # Dexie (esquema v3), listas, consultas paginadas y zapping, limpieza
-│  ├─ parsers/        # m3u.ts: parser incremental puro y testeable
+│  ├─ db/             # Dexie (esquema v4), listas, consultas paginadas y zapping, EPG, limpieza
+│  ├─ parsers/        # m3u.ts y xmltv.ts: parsers incrementales puros y testeables
 │  ├─ sources/        # xtreamClient.ts: API Xtream a través del proxy (incl. get_series_info)
 │  └─ vault/          # crypto.ts (Argon2id + AES-GCM) y vaultService.ts
 ├─ services/
@@ -139,30 +163,40 @@ src/
 │  ├─ reclassify/     # groupReclassifier (transacción atómica), servicio y mensajes del worker
 │  ├─ library/        # libraryService.ts: CRUD de favoritos, progreso e historial
 │  ├─ search/         # searchTypes.ts y searchIndex.ts (puntuación/filtrado puros del buscador)
+│  ├─ epg/            # types, epgSource (resolución de la fuente), epgEngine (worker),
+│  │                  # epgService (hilo principal) y epgQueries (ahora/siguiente)
+│  ├─ a11y/           # spatialFocus.ts: selección pura de destino para navegación con flechas
 │  ├─ playback/       # streamResolver.ts: M3U/Xtream → URL de proxy + tipo de motor
 │  ├─ xtreamSeriesService.ts # parseXtreamSeriesInfo + carga/caché de episodios Xtream
 │  ├─ proxyConfig.ts  # token opcional del proxy
 │  └─ proxyClient.ts  # health check
-├─ workers/           # sync.worker.ts, reclassify.worker.ts y search.worker.ts (índice de búsqueda)
+├─ pwa/               # sw.template.js (service worker generado en build) y registerServiceWorker.ts
+├─ workers/           # sync.worker.ts, reclassify.worker.ts, search.worker.ts y epg.worker.ts
 ├─ state/             # Zustand: listas, caja fuerte, UI/tema, diálogos, catálogo, playerStore,
-│                     # libraryStore/libraryHooks/libraryActions, useCatalogSearch, useFavoriteToggle
+│                     # libraryStore/libraryHooks/libraryActions, useCatalogSearch, useFavoriteToggle,
+│                     # epgStore/epgHooks y useSpatialNavigation
 ├─ ui/
 │  ├─ layout/         # AppShell (sidebar, buscador, atajo Ctrl/Cmd+K, cabecera móvil, barra inferior)
 │  ├─ components/     # Modal, Toasts, LazyImage, FavoriteButton, ConfirmDialog, SyncProgressPanel…
 │  ├─ catalog/        # CatalogShell, CategoryNav, CatalogToolbar, MovieDetail, SeriesDetail,
 │  │                  # GroupOverrideDialog, LoadMoreSentinel…
-│  ├─ player/         # PlayerOverlay.tsx (controles, zapping, reintentos, favorito, progreso, historial)
+│  ├─ player/         # PlayerOverlay.tsx (controles, zapping, reintentos, favorito, progreso, historial, EPG)
 │  │                  # y engines.ts (HlsEngine, MpegtsEngine, NativeEngine, FailingEngine)
-│  ├─ modals/         # ListFormModal (URL/archivo/Xtream), VaultModal
-│  └─ screens/        # Onboarding, LivePage, MoviesPage, SeriesPage, FavoritesScreen, SearchPage, SettingsScreen
-└─ styles/            # tokens, base, layout, components, screens, catalog, player, library
+│  ├─ modals/         # ListFormModal (URL/archivo/Xtream + guía XMLTV), VaultModal
+│  └─ screens/        # Onboarding, LivePage (EPG ahora/siguiente), MoviesPage, SeriesPage,
+│                     # FavoritesScreen, SearchPage, SettingsScreen (estado de la guía)
+└─ styles/            # tokens, base, layout, components, screens, catalog, player, library, epg
+public/
+├─ manifest.webmanifest · favicon.svg
+└─ icons/             # icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
 server/
 ├─ index.ts           # Express: /proxy, /proxy/health, estáticos + fallback SPA
 ├─ proxy.ts           # streaming, Range, CORS, reescritura HLS, timeouts, token
 ├─ hlsRewrite.ts      # reescritura pura de playlists HLS
 └─ security.ts        # saneado de cabeceras y logs sin secretos
-tests/                # Vitest: parser, clasificación, caja fuerte, sync, catálogo, reproductor, HLS
-scripts/              # generador de M3U sintética, medios demo y mock de fuentes (solo desarrollo)
+tests/                # Vitest: parser M3U/XMLTV, clasificación, caja fuerte, sync, catálogo,
+                      # reproductor, HLS, biblioteca/búsqueda, EPG y foco espacial
+scripts/              # generador de M3U sintética, medios demo, iconos PWA y mock de fuentes
 ```
 
 ### Flujo de sincronización
@@ -173,9 +207,9 @@ scripts/              # generador de M3U sintética, medios demo y mock de fuent
 4. Al terminar se guardan grupos y series y, en una transacción, la lista conmuta `activeGeneration`, contadores y fecha. Después se eliminan generaciones antiguas/huérfanas.
 5. Si hay error antes de la conmutación se borran los datos parciales de la generación nueva, se registra `lastError` y la caché anterior sigue activa.
 
-### Modelo de datos (IndexedDB, esquema v3)
+### Modelo de datos (IndexedDB, esquema v4)
 
-- `lists`: metadatos de cada lista (`sourceType`, `sourceMeta` sin secretos, `secretRef`, `activeGeneration`, `counts`, `lastUpdated`, `lastError`).
+- `lists`: metadatos de cada lista (`sourceType`, `sourceMeta` sin secretos, `secretRef`, `activeGeneration`, `counts`, `lastUpdated`, `lastError`, `epg` con el estado de la última guía: canales, programas, fecha y último error). `sourceMeta` incluye `epgUrlSource` (`header`/`manual`) y `epgSourceHost` (host visible, nunca la URL completa).
 - `groups`: categorías por lista/generación/tipo con contador y orden.
 - `items`: canales y películas (`streamUrl` + `httpUserAgent`/`httpReferrer` para M3U; `xtreamStreamId` + `xtreamKind` + `containerExt` para Xtream, sin credenciales) con `stableKey`.
 - `series` / `episodes`: series y episodios con `stableKey` (M3U agrupado en la carga; Xtream con `xtreamSeriesId` y episodios cargados bajo demanda; los episodios M3U guardan también sus cabeceras opcionales).
@@ -184,8 +218,9 @@ scripts/              # generador de M3U sintética, medios demo y mock de fuent
 - `favorites`: favoritos por lista + clave estable (`entityType` channel/movie/series, nombre, póster, grupo, fecha).
 - `progress`: posición guardada de películas y episodios (`kind`, `stableKey`, `seriesStableKey`, título/subtítulo, póster, temporada/episodio, `positionSec`, `durationSec`, `updatedAt`). En episodios, `stableKey` es la clave del episodio.
 - `history`: historial reciente por lista + clave estable (`entityType` channel/movie/episode, título/subtítulo, póster, `lastWatchedAt`, `playCount`), limitado a 100 entradas por lista.
+- `epgPrograms`: programas XMLTV por lista (`channelId` normalizado, `start`/`end` en ms UTC, `title`, `desc`, `category` y `runId` de la descarga). Cada nueva descarga reemplaza solo los programas de su lista y mantiene los anteriores si falla. Se borran al eliminar la lista o al quitar su guía.
 
-Índices principales: `[listId+generation]`, `[listId+generation+kind]`, `[listId+generation+groupId]`, `[listId+generation+kind+order]`, `[listId+generation+groupId+order]`, `[listId+generation+order]`, `nameNorm`, `seriesId`, `[seriesId+season+episode]`, `xtreamSeriesId`, `stableKey`, `[listId+entityType]`, `updatedAt`, `lastWatchedAt`. Los índices con `order` permiten paginar y hacer zapping (anterior/siguiente) sin recorrer toda la tabla.
+Índices principales: `[listId+generation]`, `[listId+generation+kind]`, `[listId+generation+groupId]`, `[listId+generation+kind+order]`, `[listId+generation+groupId+order]`, `[listId+generation+order]`, `nameNorm`, `seriesId`, `[seriesId+season+episode]`, `xtreamSeriesId`, `stableKey`, `[listId+entityType]`, `updatedAt`, `lastWatchedAt`, `runId`, `[listId+channelId+start]`, `[listId+start]`. Los índices con `order` permiten paginar y hacer zapping (anterior/siguiente) sin recorrer toda la tabla; el índice compuesto de EPG resuelve «ahora/siguiente» por canal sin escanear la tabla.
 
 ### Biblioteca personal y buscador
 
@@ -193,6 +228,19 @@ scripts/              # generador de M3U sintética, medios demo y mock de fuent
 - **Resolución de la biblioteca** (`useLibraryViews`): cruza los registros de `favorites`, `progress` y `history` de la lista activa con el catálogo de la generación activa mediante `stableKey`; los elementos que ya no existen en la lista simplemente no se muestran (no se borran del almacén).
 - **Reproductor**: al resolver un stream VOD/episodio consulta `progress` y programa la reanudación cuando el vídeo conoce la duración; durante la reproducción actualiza el progreso y registra la entrada de historial una vez por contenido. `PlayerOverlay` también carga/actualiza el favorito del contenido en la barra superior.
 - **Búsqueda**: `search.worker.ts` carga una vez los nombres normalizados (canales, películas y series) en un array en memoria y responde a `{type:'search'}` con `searchEntries` (puntuación y filtrado puros en `searchIndex.ts`). `useCatalogSearch` recrea el worker si cambia la lista/generación o el catálogo, descarta respuestas obsoletas por `requestId` y aplica un debounce de 70 ms.
+
+### EPG XMLTV
+
+- **Origen de la guía** (`services/epg/epgSource.ts`): `epgOrigin(list)` indica si la lista tiene guía (`xtream`, `header` o `manual`). Para Xtream se construye `…/xmltv.php?username=…&password=…` con las credenciales descifradas; para M3U se lee `epgUrl` del secreto cifrado de la lista. Al terminar una sincronización M3U, `listsStore` guarda en la caja fuerte la URL detectada en la cabecera (`x-tvg-url`/`url-tvg`/`x-tvg`) si el usuario no ha fijado una manual, y lanza el refresco de la guía.
+- **Descarga y almacenamiento** (`epgEngine.ts` + `epg.worker.ts`): descarga a través de `/proxy?mode=list`, parsea en streaming con `XmltvStreamParser` (ventana `ahora − 2 h` … `ahora + 48 h`) y guarda por lotes en `epgPrograms` con el `runId` de la ejecución. Al completar elimina las ejecuciones anteriores de la lista y actualiza `lists.epg`; si falla (red, HTTP, HTML/JSON, guía vacía) borra solo su ejecución parcial y conserva la guía anterior anotando `lastError`.
+- **Consulta ahora/siguiente** (`epgQueries.ts` + `epgHooks.ts`): `pickNowNext` es una función pura; `getNowNextForChannels` consulta el índice `[listId+channelId+start]` para los canales visibles de la página (o solo el canal en reproducción) y devuelve el programa en emisión (o el siguiente si hay hueco). `usePageEpg` y `useChannelEpg` se recargan al cambiar la página, el canal, la revisión de EPG o cada minuto.
+- **Interfaz**: `LivePage` pinta `ChannelEpgRow`/`ChannelEpgCard` con etiquetas «Ahora» y «Después»; `PlayerOverlay` muestra `player-epg` en la barra superior solo en directo; `SettingsScreen` incluye `EpgSummary` por lista con estado, progreso, error y botón «Actualizar guía».
+
+### PWA, service worker y navegación espacial
+
+- **Build PWA**: el plugin `butacaServiceWorkerPlugin` de `vite.config.ts` recorre `dist/` al terminar, calcula un hash SHA-256 de nombres, contenidos y plantilla, y escribe `dist/sw.js` con la lista de precache y la versión. `manifest.webmanifest` e iconos viven en `public/`. `index.html` incluye iconos PNG, apple-touch-icon y metadatos móviles.
+- **Service worker** (`src/pwa/sw.template.js`): `install` precachea todos los recursos y activa de inmediato; `activate` borra cachés `butaca-shell-*` antiguas y toma el control de las pestañas; `fetch` ignora métodos no GET, otros orígenes, `/sw.js` y `/proxy`, sirve navegación con red primero y caída a `/index.html` cacheado (también si la red devuelve 5xx) y responde estáticos desde caché con relleno en segundo plano. `registerServiceWorker.ts` solo registra en producción y avisa cuando hay una versión nueva.
+- **Navegación espacial** (`useSpatialNavigation` + `findSpatialTarget`): escucha `ArrowUp/Down/Left/Right` cuando no hay reproductor abierto ni un control editable enfocado; limita los candidatos a la capa de modal activa (`[data-modal-layer]`) o al `.app-shell`, filtra elementos ocultos, fuera de pantalla, deshabilitados o marcados con `data-spatial-skip`, elige destino con `findSpatialTarget` y aplica foco visible `.spatial-focus`. Los corazones superpuestos de las tarjetas y el botón de quitar de «Continuar viendo» llevan `data-spatial-skip` para no robar la dirección; en filas, el corazón hermano sí es alcanzable con `→`.
 
 ### Resolución y reproducción
 
@@ -218,7 +266,7 @@ Los navegadores bloquean peticiones a otros dominios sin cabeceras CORS (listas 
 ## Seguridad
 
 - **Caja fuerte**: contraseña maestra → Argon2id (19 MiB, 2 iteraciones, 32 bytes) → clave AES-256-GCM. Cada escritura usa un IV nuevo. La clave y los secretos descifrados solo viven en memoria; al recargar, la caja fuerte vuelve a estar bloqueada.
-- **Qué se cifra**: la URL completa de listas M3U (puede contener tokens) y el trío servidor/usuario/contraseña de Xtream. En `lists` solo se guarda `displayHost` (host sin credenciales) y la referencia al secreto.
+- **Qué se cifra**: la URL completa de listas M3U (puede contener tokens), la URL de la guía XMLTV (detectada en la cabecera o manual) y el trío servidor/usuario/contraseña de Xtream. En `lists` solo se guarda `displayHost`/`epgSourceHost` (hosts sin credenciales) y la referencia al secreto.
 - **Xtream**: el catálogo guarda `stream_id`/`series_id`/`episode_id`, `xtreamKind` y extensión; nunca usuario, contraseña ni URLs de stream con credenciales. Las URLs se construyen en memoria al reproducir y se envían al proxy local.
 - **M3U**: las URLs de los streams y las cabeceras opcionales (`User-Agent`/`Referer`) forman parte del catálogo local en IndexedDB para poder reproducir sin volver a descargar la lista; IndexedDB no está cifrado. No compartas el perfil del navegador si tus URLs de stream contienen tokens.
 - **Token del proxy** (opcional): se guarda en `localStorage` (`butaca:proxyToken`), no en IndexedDB, y solo se usa si el proxy lo exige.
@@ -238,7 +286,7 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 
 ## Pruebas
 
-`npm test` ejecuta 77 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
+`npm test` ejecuta 100 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
 
 - **Parser M3U**: atributos, comillas, valores sin comillas, comas en atributos/título, URLs con query/fragmento/comas/caracteres especiales, pipe de Kodi, `#EXTGRP`, `#EXTVLCOPT`, BOM/CRLF, líneas rotas, listas sin cabecera, HTML/JSON, fixture realista, chunks de 1 a 4096 caracteres y **100.000 entradas**.
 - **Clasificación**: grupos, URLs, patrones de episodio, año/calidad, override manual y claves de grupo.
@@ -247,6 +295,7 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 - **Catálogo (Fase 2)**: paginación con índices v2, zapping anterior/siguiente con vuelta circular, reclasificación M3U y Xtream, persistencia de overrides, `get_series_info`, caché de episodios y errores.
 - **Reproductor (Fase 3)**: detección de tipo por extensión/pista, resolución M3U a proxy (`hls=1`, `ua`, `ref`, token), resolución Xtream de directo/película/episodio con credenciales especiales, respeto de `xtreamKind`, exigencia de caja fuerte, rechazo de URLs inválidas sin filtrar secretos.
 - **Biblioteca y búsqueda (Fase 4)**: claves estables deterministas y coincidentes con el cálculo legacy de migración, conservación entre generaciones y al reclasificar grupos (ida y vuelta), favoritos (alta/baja, aislamiento por lista), progreso (guardar/actualizar/borrar e ignorar registros inválidos), historial (`playCount`, límite de 100 por lista, borrado individual y vaciado por lista) y lógica pura del buscador (puntuación, orden, filtros con contadores, multi-término, acentos, límite y consultas en blanco).
+- **EPG y foco espacial (Fase 5)**: fechas XMLTV con y sin zona, fechas imposibles, entidades XML y CDATA, parser en streaming con trozos de 1 a 511 caracteres, preferencia de título en español, filtro por ventana horaria, bloques corruptos/autocerrados; motor EPG con URL del proxy y token, escritura por lotes, reemplazo de la guía anterior, conservación de la guía previa ante errores HTTP o de formato, guía sin programas y lista inexistente; selección ahora/siguiente en límites de programa y huecos; y navegación espacial en cuadrícula, barra lateral, candidatos diagonales y botones superpuestos dentro de una tarjeta.
 - **Proxy/HLS**: reescritura de master y media playlists, propagación de token y utilidades de seguridad.
 
 ## Pruebas manuales sugeridas
@@ -291,12 +340,23 @@ Con `npm run mock:sources`, `npm run generate:media` y `npm run dev` en marcha:
 25. **Buscador**: pulsa «Buscar en tu catálogo» en la barra lateral o `Ctrl/Cmd+K`. Escribe `canal`, `película` o `serie` y observa los resultados instantáneos, los filtros con contador y el tiempo de consulta. Prueba mayúsculas/acentos (`senal`), varios términos (`canal hd`), una búsqueda sin resultados y «Mostrar más resultados». Abre un canal (se reproduce), una película (ficha) y una serie (ficha); comprueba que `?q=…&tipo=…` se refleja en la URL.
 26. **Lista de 100.000 entradas**: añade `http://127.0.0.1:8790/lista-100k.m3u` y actívala. Abre el buscador: el índice de 85.000 elementos se prepara en ~1 s y las consultas responden en pocos milisegundos (prueba `canal de prueba 9999`, `serie de prueba 0123` y `canal`).
 
-## Limitaciones conocidas y siguientes fases
+### EPG XMLTV, PWA y mando a distancia (Fase 5)
+
+27. **EPG automática en M3U**: con el mock actualizado, activa **Media demo** y pulsa **Actualizar** en la lista (desbloquea la caja fuerte). La lista incluye `x-tvg-url="http://127.0.0.1:8790/guia.xml"`: al terminar el catálogo se descarga la guía sola y verás el toast «Guía XMLTV actualizada». En **Ajustes**, la tarjeta de Media demo muestra «10 canales · 70 programas» y el botón «Actualizar guía».
+28. **Ahora / siguiente en Directo**: en **Directo** (vista de lista y de cuadrícula) cada canal muestra «Ahora» con título y franja horaria y «Después» con el siguiente programa; los canales sin EPG no muestran esa línea. Reproduce «Canal HLS (demo)»: en la barra superior del reproductor aparece la misma información; haz zapping a «Canal MPEG-TS (demo)» y comprueba que se actualiza.
+29. **EPG Xtream**: activa **Xtream renombrada**, ve a **Ajustes** y pulsa «Actualizar guía» en su tarjeta. Se descarga `xmltv.php` con las credenciales cifradas (2 canales · 14 programas) y en **Directo** «Canal Xtream Uno/Dos» muestran ahora/siguiente (los canales sin `epg_channel_id` no).
+30. **URL manual y errores**: en **Ajustes**, edita **Lista demo**, escribe `http://127.0.0.1:8790/guia.xml` en «Guía XMLTV (opcional)» y guarda: la guía se descarga al momento. Edita de nuevo y vacía el campo: la guía desaparece. Prueba una URL inexistente: se muestra el error y, si ya había guía, se conserva la anterior.
+31. **PWA instalable y sin conexión**: ejecuta `npm run build && npm start`, abre `http://localhost:8787` y comprueba en el navegador que la app es instalable (icono, nombre «Butaca», atajos). En DevTools → Application revisa el service worker activo y la caché `butaca-shell-…`; recarga y verás el aviso de versión solo si publicas una build nueva. Detén el servidor (o activa «Sin conexión» en DevTools) y recarga o navega a `/buscar`: la interfaz carga desde caché; los streams y `/proxy` siguen sin cachearse.
+32. **Mando a distancia / flechas**: en **Directo** pulsa las flechas sin tocar el ratón: el foco visible recorre categorías, tarjetas (derecha/izquierda/arriba/abajo) y el menú lateral hasta el contenido. Prueba también las flechas en un modal (por ejemplo, el diálogo de confirmación) y comprueba que dentro del reproductor las flechas siguen haciendo zapping/avance/volumen y en el buscador mueven el cursor del texto.
+
+## Limitaciones conocidas
 
 - **Codecs/MKV**: el motor nativo depende de lo que admita el navegador. MKV con H.264/AAC puede reproducirse en Chromium, pero AC-3/E-AC-3/DTS, HEVC u otros códecs pueden fallar; se muestra un mensaje claro. No hay remux con FFmpeg en el proxy (posible mejora futura).
 - **MPEG-TS**: solo HTTP(S) a través del proxy; no se soportan `udp://`, `rtp://`, `rtsp://` ni `rtmp://` en el navegador. La selección de audio/subtítulos no está disponible con `mpegts.js` (pista única).
 - **Pistas**: la selección de audio/subtítulos depende del motor y del manifiesto (HLS multi-pista/WebVTT, o pistas nativas expuestas por el navegador). Subtítulos PGS/DVB incrustados en MPEG-TS no se muestran.
 - **Reintentos**: los reintentos automáticos son por intento de reproducción del mismo stream; si la URL cambia de tokens, habría que volver a abrir el contenido.
 - **Biblioteca y búsqueda**: la biblioteca personal se muestra por lista activa (no hay vista combinada de varias listas); el historial conserva las 100 entradas más recientes por lista aunque la pantalla muestra las 60 más recientes. La búsqueda cubre nombres de canales, películas y series (no episodios ni sinopsis) y el índice se reconstruye al abrir el buscador o al cambiar la lista/generación. Al convertir series en películas y volver a series, los episodios únicos sin código `SxxEyy` adoptan el nombre de la película como título (comportamiento previo de la reclasificación), por lo que su clave de episodio puede cambiar.
-- **Fase 5**: EPG XMLTV (ahora/siguiente), service worker offline e iconos PNG definitivos de la PWA, pulido de foco espacial para mando a distancia y verificación final.
+- **EPG**: se muestra «ahora / siguiente» por canal (no hay parrilla completa ni búsqueda de programas). Cada descarga guarda una ventana de 2 h antes a 48 h después; los canales sin `tvg-id`/`epg_channel_id` o cuyo id no coincida con el XMLTV (comparación normalizada por id, no por nombre) no muestran guía. El parser espera XMLTV en texto: el proxy pide `Accept-Encoding: identity`, así que un `.xml.gz` servido sin `Content-Encoding` no se descomprime.
+- **PWA sin conexión**: el service worker cachea la interfaz y los datos locales (listas, catálogo, EPG, favoritos); reproducir streams, actualizar listas o descargar guías sigue requiriendo conexión. Las carátulas externas no se precachean y las cachés del service worker no van cifradas (igual que IndexedDB).
+- **Navegación espacial**: las flechas no cambian el valor de deslizadores ni mueven el cursor en campos de texto (se usan sus controles nativos); los botones marcados con `data-spatial-skip` (corazones superpuestos de tarjetas y quitar de «Continuar viendo») quedan fuera del recorrido con flechas aunque siguen siendo accesibles con `Tab`.
 - Las series Xtream no se pueden convertir a Directo/Películas desde la corrección de grupos; los episodios Xtream se cachean por generación y se recargan al actualizar la lista.

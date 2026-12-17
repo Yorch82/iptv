@@ -1,0 +1,339 @@
+/* -------------------------------------------------------------------------- */
+/* EPG XMLTV: ahora / siguiente en Directo, reproductor y Ajustes              */
+/* -------------------------------------------------------------------------- */
+
+/* Foco visible garantizado al navegar con flechas (mando a distancia / TV). */
+.spatial-focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Etiquetas y títulos compartidos */
+
+.channel-epg-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 0.58rem;
+  font-weight: 750;
+  line-height: 1.45;
+  letter-spacing: 0.08em;
+  color: var(--accent-strong);
+  text-transform: uppercase;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+}
+
+.channel-epg-tag--next {
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.channel-epg-title {
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-epg-next-title {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-epg-time {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+/* Fila de canal en Directo */
+
+.channel-row-epg {
+  display: flex;
+  gap: 0;
+  align-items: center;
+  min-width: 0;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.channel-epg-now,
+.channel-epg-next {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.channel-epg-now {
+  flex-shrink: 1;
+}
+
+.channel-epg-next {
+  flex-shrink: 2;
+}
+
+.channel-epg-sep {
+  margin: 0 7px;
+  color: var(--border-strong);
+}
+
+/* Tarjeta de canal en Directo */
+
+.channel-card-epg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding-top: 7px;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  border-top: 1px dashed var(--border);
+}
+
+.channel-card-epg-now,
+.channel-card-epg-next {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.channel-card-epg .channel-epg-tag {
+  padding: 0 5px;
+  font-size: 0.55rem;
+}
+
+.channel-card-epg .channel-epg-title {
+  font-weight: 600;
+}
+
+.channel-card-epg-next {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+}
+
+.channel-card-epg-next .channel-epg-next-title {
+  color: var(--text-muted);
+}
+
+/* Reproductor en directo */
+
+.player-epg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 4px;
+}
+
+.player-epg-now,
+.player-epg-next {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: #f1f3f5;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.player-epg-next {
+  font-size: 0.72rem;
+  color: rgba(241, 243, 245, 0.76);
+}
+
+.player-epg-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 0.56rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: #ffd27d;
+  text-transform: uppercase;
+  text-shadow: none;
+  background: rgba(242, 182, 74, 0.16);
+  border: 1px solid rgba(242, 182, 74, 0.45);
+  border-radius: 999px;
+}
+
+.player-epg-tag--next {
+  color: rgba(241, 243, 245, 0.82);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.player-epg-title {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-epg-next-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-epg-time {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.82;
+}
+
+/* Estado de la guía en las tarjetas de Ajustes */
+
+.list-epg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.list-epg--off {
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.list-epg-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+}
+
+.list-epg--off .list-epg-icon {
+  color: var(--text-muted);
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.list-epg[data-epg-state='error'] .list-epg-icon {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+.list-epg-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.list-epg-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.list-epg-source {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.list-epg-detail {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.list-epg-detail--error {
+  color: var(--danger);
+}
+
+.list-epg-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.list-epg-text code {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.list-epg-bar {
+  height: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 999px;
+}
+
+.list-epg-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 0.2s ease;
+}
+
+.list-epg-bar.is-indeterminate span {
+  width: 35%;
+  animation: epgIndeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes epgIndeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.list-epg > .btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .channel-epg-next,
+  .channel-epg-sep {
+    display: none;
+  }
+
+  .list-epg {
+    flex-wrap: wrap;
+  }
+
+  .list-epg > .btn {
+    margin-left: 36px;
+  }
+}

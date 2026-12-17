@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { cleanupOrphanGenerations } from '../data/db/catalogRepo';
-import { deleteListData, getAllLists, putList } from '../data/db/listsRepo';
+import { clearEpgData } from '../data/db/epgRepo';
+import { deleteListData, getAllLists, getList, patchList, putList } from '../data/db/listsRepo';
 import { normalizeServerUrl } from '../data/sources/xtreamClient';
 import { vaultService } from '../data/vault/vaultService';
 import { AppError, toAppError } from '../domain/errors';
@@ -9,11 +10,14 @@ import {
   type ListRecord,
   type SecretUrls,
   type SecretXtream,
+  type SourceMeta,
 } from '../domain/models';
 import { cleanSpaces, getDisplayHost, isHttpUrl } from '../domain/text';
+import { cleanEpgUrlInput, epgOrigin } from '../services/epg/epgSource';
 import { getProxyToken } from '../services/proxyConfig';
 import { startSyncJob, type SyncHandle } from '../services/sync/syncService';
 import type { SyncProgress, SyncSource } from '../services/sync/types';
+import { useEpgStore } from './epgStore';
 import { useUiStore } from './uiStore';
 import { useVaultStore } from './vaultStore';
 
@@ -29,6 +33,8 @@ export interface SyncState {
 export interface UrlListInput {
   name: string;
   url: string;
+  /** `undefined` conserva la guía actual al editar; cadena vacía la quita. */
+  epgUrl?: string;
 }
 
 export interface XtreamListInput {
@@ -36,11 +42,19 @@ export interface XtreamListInput {
   server: string;
   username: string;
   password: string;
+  /** `undefined` conserva la guía actual; cadena vacía vuelve a la guía automática de Xtream. */
+  epgUrl?: string;
 }
 
 export interface FileListInput {
   name: string;
   file: File;
+  epgUrl?: string;
+}
+
+export interface FileListUpdateInput {
+  name: string;
+  epgUrl?: string;
 }
 
 interface ListsState {
@@ -58,6 +72,7 @@ interface ListsState {
   createFileList: (input: FileListInput) => Promise<string>;
   updateUrlList: (id: string, input: UrlListInput) => Promise<void>;
   updateXtreamList: (id: string, input: XtreamListInput) => Promise<void>;
+  updateFileList: (id: string, input: FileListUpdateInput) => Promise<void>;
   renameList: (id: string, name: string) => Promise<void>;
   deleteList: (id: string) => Promise<void>;
   refreshList: (id: string, replacementFile?: File) => Promise<void>;
@@ -143,6 +158,34 @@ function validateHttpUrl(url: string): string {
   return trimmed;
 }
 
+function readSecretJson(ref: string | null): Record<string, unknown> | null {
+  if (!ref || !vaultService.hasSecret(ref)) return null;
+  try {
+    const parsed = JSON.parse(vaultService.getSecret(ref)) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lee la URL de guía XMLTV guardada en la caja fuerte (requiere la caja fuerte desbloqueada). */
+export function readEpgSecret(ref: string | null): string | null {
+  const parsed = readSecretJson(ref);
+  return parsed && typeof parsed.epgUrl === 'string' ? parsed.epgUrl : null;
+}
+
+/** Construye `sourceMeta` con la información visible de la guía manual (sin la URL). */
+function withManualEpgSource(meta: SourceMeta, epgUrl: string | null): SourceMeta {
+  const next: SourceMeta = { ...meta };
+  delete next.epgUrlSource;
+  delete next.epgSourceHost;
+  if (epgUrl) {
+    next.epgUrlSource = 'manual';
+    next.epgSourceHost = getDisplayHost(epgUrl) || undefined;
+  }
+  return next;
+}
+
 /** Lee la URL descifrada de una lista (requiere la caja fuerte desbloqueada). Uso interno de la UI. */
 export function readUrlSecret(ref: string | null): string | null {
   return ref ? parseUrlSecret(ref) : null;
@@ -200,9 +243,55 @@ export const useListsStore = create<ListsState>((set, get) => {
     );
     jobs.set(listId, handle);
 
+    /**
+     * Guarda en la caja fuerte la URL de guía detectada en la cabecera `#EXTM3U` (si no hay
+     * una URL manual configurada) y limpia la guía si la nueva lista ya no la incluye.
+     */
+    const persistDiscoveredEpg = async (listId: string, discoveredUrl: string | null): Promise<void> => {
+      try {
+        const list = await getList(listId);
+        if (!list || list.sourceType === 'xtream') return;
+        if (list.sourceMeta.epgUrlSource === 'manual') return;
+        if (!vaultService.isUnlocked()) return;
+        const clean = discoveredUrl && isHttpUrl(discoveredUrl) ? discoveredUrl.trim() : null;
+        const secret = readSecretJson(list.secretRef) ?? {};
+        const previousUrl = typeof secret.epgUrl === 'string' ? secret.epgUrl : null;
+        const wasHeader = list.sourceMeta.epgUrlSource === 'header';
+        if (clean === previousUrl && (clean ? wasHeader : !wasHeader)) return;
+
+        let secretRef = list.secretRef;
+        if (clean) {
+          secretRef = secretRef ?? secretRefFor(listId);
+          await vaultService.putSecret(secretRef, JSON.stringify({ ...secret, epgUrl: clean }));
+        } else if (secretRef && secret.epgUrl !== undefined) {
+          const rest = { ...secret };
+          delete rest.epgUrl;
+          if (Object.keys(rest).length > 0) {
+            await vaultService.putSecret(secretRef, JSON.stringify(rest));
+          } else {
+            await vaultService.deleteSecret(secretRef);
+            if (list.sourceType === 'm3u-file') secretRef = null;
+          }
+        }
+
+        const sourceMeta: SourceMeta = { ...list.sourceMeta };
+        delete sourceMeta.epgUrlSource;
+        delete sourceMeta.epgSourceHost;
+        if (clean) {
+          sourceMeta.epgUrlSource = 'header';
+          sourceMeta.epgSourceHost = getDisplayHost(clean) || undefined;
+        }
+        await patchList(listId, { sourceMeta, secretRef });
+        if (!clean) await clearEpgData(listId);
+      } catch {
+        // La guía es opcional: un fallo al guardar su URL nunca invalida la actualización de la lista.
+      }
+    };
+
     handle.promise
       .then(async (result) => {
         if (jobs.get(listId)?.jobId === jobId) jobs.delete(listId);
+        await persistDiscoveredEpg(listId, result.discoveredEpgUrl ?? null);
         let lists: ListRecord[];
         try {
           lists = await getAllLists();
@@ -242,6 +331,11 @@ export const useListsStore = create<ListsState>((set, get) => {
           title: 'Lista actualizada',
           message: `${updated?.name ?? 'Lista'} · ${summary}`,
         });
+
+        // Descarga automática de la guía XMLTV si la lista tiene una fuente disponible.
+        if (updated && epgOrigin(updated) && updated.counts.live > 0) {
+          void useEpgStore.getState().refreshEpg(listId, { auto: true }).catch(() => undefined);
+        }
       })
       .catch(async (error: unknown) => {
         if (jobs.get(listId)?.jobId === jobId) jobs.delete(listId);
@@ -356,8 +450,9 @@ export const useListsStore = create<ListsState>((set, get) => {
       else clearStoredActiveId();
     },
 
-    createUrlList: async ({ name, url }) => {
+    createUrlList: async ({ name, url, epgUrl }) => {
       const cleanUrl = validateHttpUrl(url);
+      const cleanEpg = cleanEpgUrlInput(epgUrl);
       await useVaultStore
         .getState()
         .ensureUnlocked('La URL de la lista se guarda cifrada en la caja fuerte porque puede contener tokens de acceso.');
@@ -366,13 +461,14 @@ export const useListsStore = create<ListsState>((set, get) => {
       const now = new Date().toISOString();
       const finalName = normalizeListName(name, getDisplayHost(cleanUrl) || 'Lista M3U');
 
-      await vaultService.putSecret(secretRef, JSON.stringify({ url: cleanUrl } satisfies SecretUrls));
+      const secret: SecretUrls = { url: cleanUrl, ...(cleanEpg ? { epgUrl: cleanEpg } : {}) };
+      await vaultService.putSecret(secretRef, JSON.stringify(secret));
 
       const record: ListRecord = {
         id: listId,
         name: finalName,
         sourceType: 'm3u-url',
-        sourceMeta: { displayHost: getDisplayHost(cleanUrl) },
+        sourceMeta: withManualEpgSource({ displayHost: getDisplayHost(cleanUrl) }, cleanEpg),
         secretRef,
         activeGeneration: null,
         counts: { ...EMPTY_COUNTS },
@@ -390,11 +486,12 @@ export const useListsStore = create<ListsState>((set, get) => {
       return listId;
     },
 
-    createXtreamList: async ({ name, server, username, password }) => {
+    createXtreamList: async ({ name, server, username, password, epgUrl }) => {
       const normalizedServer = normalizeServerUrl(server);
       const cleanUsername = username.trim();
       if (!cleanUsername) throw new AppError('UNKNOWN', 'Introduce el usuario de Xtream Codes.');
       if (!password) throw new AppError('UNKNOWN', 'Introduce la contraseña de Xtream Codes.');
+      const cleanEpg = cleanEpgUrlInput(epgUrl);
 
       await useVaultStore
         .getState()
@@ -407,6 +504,7 @@ export const useListsStore = create<ListsState>((set, get) => {
         server: normalizedServer,
         username: cleanUsername,
         password,
+        ...(cleanEpg ? { epgUrl: cleanEpg } : {}),
       };
       await vaultService.putSecret(secretRef, JSON.stringify(secret));
 
@@ -414,7 +512,7 @@ export const useListsStore = create<ListsState>((set, get) => {
         id: listId,
         name: normalizeListName(name, getDisplayHost(normalizedServer) || 'Xtream Codes'),
         sourceType: 'xtream',
-        sourceMeta: { displayHost: getDisplayHost(normalizedServer) },
+        sourceMeta: withManualEpgSource({ displayHost: getDisplayHost(normalizedServer) }, cleanEpg),
         secretRef,
         activeGeneration: null,
         counts: { ...EMPTY_COUNTS },
@@ -432,15 +530,24 @@ export const useListsStore = create<ListsState>((set, get) => {
       return listId;
     },
 
-    createFileList: async ({ name, file }) => {
+    createFileList: async ({ name, file, epgUrl }) => {
       const listId = newId();
       const now = new Date().toISOString();
+      const cleanEpg = cleanEpgUrlInput(epgUrl);
+      let secretRef: string | null = null;
+      if (cleanEpg) {
+        await useVaultStore
+          .getState()
+          .ensureUnlocked('La URL de la guía XMLTV se guarda cifrada porque puede contener tokens.');
+        secretRef = secretRefFor(listId);
+        await vaultService.putSecret(secretRef, JSON.stringify({ epgUrl: cleanEpg }));
+      }
       const record: ListRecord = {
         id: listId,
         name: normalizeListName(name, file.name || 'Lista local'),
         sourceType: 'm3u-file',
-        sourceMeta: { fileName: file.name, fileSize: file.size },
-        secretRef: null,
+        sourceMeta: withManualEpgSource({ fileName: file.name, fileSize: file.size }, cleanEpg),
+        secretRef,
         activeGeneration: null,
         counts: { ...EMPTY_COUNTS },
         createdAt: now,
@@ -457,7 +564,7 @@ export const useListsStore = create<ListsState>((set, get) => {
       return listId;
     },
 
-    updateUrlList: async (id, { name, url }) => {
+    updateUrlList: async (id, { name, url, epgUrl }) => {
       const cleanUrl = validateHttpUrl(url);
       const list = get().lists.find((item) => item.id === id);
       if (!list) throw new AppError('UNKNOWN', 'La lista ya no existe.');
@@ -466,14 +573,36 @@ export const useListsStore = create<ListsState>((set, get) => {
         .getState()
         .ensureUnlocked('Desbloquea la caja fuerte para editar la URL de esta lista.');
 
-      const previousUrl = list.secretRef ? parseUrlSecret(list.secretRef) : null;
+      const previousSecret = readSecretJson(list.secretRef);
+      const previousUrl = typeof previousSecret?.url === 'string' ? previousSecret.url : null;
+      const previousEpg = typeof previousSecret?.epgUrl === 'string' ? previousSecret.epgUrl : null;
+      const previousEpgSource = list.sourceMeta.epgUrlSource;
+
+      // `epgUrl === undefined` conserva la guía detectada/manual existente.
+      let nextEpg: string | null;
+      let nextEpgSource: 'header' | 'manual' | undefined;
+      if (epgUrl === undefined) {
+        nextEpg = previousEpg;
+        nextEpgSource = previousEpgSource;
+      } else {
+        nextEpg = cleanEpgUrlInput(epgUrl);
+        nextEpgSource = nextEpg ? 'manual' : undefined;
+      }
+
       const secretRef = list.secretRef ?? secretRefFor(id);
-      await vaultService.putSecret(secretRef, JSON.stringify({ url: cleanUrl } satisfies SecretUrls));
+      const nextSecret: SecretUrls = { url: cleanUrl, ...(nextEpg ? { epgUrl: nextEpg } : {}) };
+      await vaultService.putSecret(secretRef, JSON.stringify(nextSecret));
+
+      const sourceMeta: SourceMeta = { displayHost: getDisplayHost(cleanUrl) };
+      if (nextEpg) {
+        sourceMeta.epgUrlSource = nextEpgSource;
+        sourceMeta.epgSourceHost = getDisplayHost(nextEpg) || undefined;
+      }
 
       const updated: ListRecord = {
         ...list,
         name: normalizeListName(name, getDisplayHost(cleanUrl) || list.name),
-        sourceMeta: { displayHost: getDisplayHost(cleanUrl) },
+        sourceMeta,
         secretRef,
         updatedAt: new Date().toISOString(),
       };
@@ -481,11 +610,22 @@ export const useListsStore = create<ListsState>((set, get) => {
       await reloadLists();
 
       if (previousUrl !== cleanUrl) {
+        if (!nextEpg) await clearEpgData(id);
         launchSync(id, { type: 'm3u-url', url: cleanUrl });
+        return;
+      }
+      const epgChanged = previousEpg !== nextEpg || previousEpgSource !== nextEpgSource;
+      if (epgChanged) {
+        if (nextEpg) {
+          void useEpgStore.getState().refreshEpg(id, { auto: true }).catch(() => undefined);
+        } else {
+          await clearEpgData(id);
+          await reloadLists();
+        }
       }
     },
 
-    updateXtreamList: async (id, { name, server, username, password }) => {
+    updateXtreamList: async (id, { name, server, username, password, epgUrl }) => {
       const normalizedServer = normalizeServerUrl(server);
       const cleanUsername = username.trim();
       if (!cleanUsername) throw new AppError('UNKNOWN', 'Introduce el usuario de Xtream Codes.');
@@ -499,14 +639,39 @@ export const useListsStore = create<ListsState>((set, get) => {
         .ensureUnlocked('Desbloquea la caja fuerte para editar las credenciales Xtream.');
 
       const previous = list.secretRef ? parseXtreamSecret(list.secretRef) : null;
-      const nextSecret: SecretXtream = { server: normalizedServer, username: cleanUsername, password };
+      const previousSecret = readSecretJson(list.secretRef);
+      const previousEpg = typeof previousSecret?.epgUrl === 'string' ? previousSecret.epgUrl : null;
+      const previousEpgSource = list.sourceMeta.epgUrlSource;
+
+      let nextEpg: string | null;
+      let nextEpgSource: 'manual' | undefined;
+      if (epgUrl === undefined) {
+        nextEpg = previousEpg;
+        nextEpgSource = previousEpgSource === 'manual' && previousEpg ? 'manual' : undefined;
+      } else {
+        nextEpg = cleanEpgUrlInput(epgUrl);
+        nextEpgSource = nextEpg ? 'manual' : undefined;
+      }
+
+      const nextSecret: SecretXtream = {
+        server: normalizedServer,
+        username: cleanUsername,
+        password,
+        ...(nextEpg ? { epgUrl: nextEpg } : {}),
+      };
       const secretRef = list.secretRef ?? secretRefFor(id);
       await vaultService.putSecret(secretRef, JSON.stringify(nextSecret));
+
+      const sourceMeta: SourceMeta = { displayHost: getDisplayHost(normalizedServer) };
+      if (nextEpg && nextEpgSource === 'manual') {
+        sourceMeta.epgUrlSource = 'manual';
+        sourceMeta.epgSourceHost = getDisplayHost(nextEpg) || undefined;
+      }
 
       const updated: ListRecord = {
         ...list,
         name: normalizeListName(name, getDisplayHost(normalizedServer) || list.name),
-        sourceMeta: { displayHost: getDisplayHost(normalizedServer) },
+        sourceMeta,
         secretRef,
         updatedAt: new Date().toISOString(),
       };
@@ -520,7 +685,59 @@ export const useListsStore = create<ListsState>((set, get) => {
         previous.password !== nextSecret.password;
       if (changed) {
         launchSync(id, { type: 'xtream', ...nextSecret });
+        return;
       }
+      const epgChanged = previousEpg !== nextEpg || previousEpgSource !== nextEpgSource;
+      if (epgChanged) {
+        // Tanto una URL manual nueva como volver a la guía automática de Xtream requieren refresco.
+        void useEpgStore.getState().refreshEpg(id, { auto: true }).catch(() => undefined);
+      }
+    },
+
+    updateFileList: async (id, { name, epgUrl }) => {
+      const list = get().lists.find((item) => item.id === id);
+      if (!list) throw new AppError('UNKNOWN', 'La lista ya no existe.');
+      const cleanName = cleanSpaces(name).slice(0, 80);
+      if (!cleanName) throw new AppError('UNKNOWN', 'El nombre de la lista no puede estar vacío.');
+      const nowIso = new Date().toISOString();
+
+      if (epgUrl === undefined) {
+        await putList({ ...list, name: cleanName, updatedAt: nowIso });
+        await reloadLists();
+        return;
+      }
+
+      const cleanEpg = cleanEpgUrlInput(epgUrl);
+      if (cleanEpg) {
+        await useVaultStore
+          .getState()
+          .ensureUnlocked('La URL de la guía XMLTV se guarda cifrada porque puede contener tokens.');
+        const secretRef = list.secretRef ?? secretRefFor(id);
+        await vaultService.putSecret(secretRef, JSON.stringify({ epgUrl: cleanEpg }));
+        const sourceMeta: SourceMeta = {
+          ...list.sourceMeta,
+          epgUrlSource: 'manual',
+          epgSourceHost: getDisplayHost(cleanEpg) || undefined,
+        };
+        await putList({ ...list, name: cleanName, secretRef, sourceMeta, updatedAt: nowIso });
+        await reloadLists();
+        void useEpgStore.getState().refreshEpg(id, { auto: true }).catch(() => undefined);
+        return;
+      }
+
+      // Quitar la guía configurada en una lista local.
+      if (list.secretRef) {
+        await useVaultStore
+          .getState()
+          .ensureUnlocked('Desbloquea la caja fuerte para quitar la guía XMLTV.');
+        await vaultService.deleteSecret(list.secretRef);
+      }
+      const sourceMeta: SourceMeta = { ...list.sourceMeta };
+      delete sourceMeta.epgUrlSource;
+      delete sourceMeta.epgSourceHost;
+      await putList({ ...list, name: cleanName, secretRef: null, sourceMeta, updatedAt: nowIso });
+      await clearEpgData(id);
+      await reloadLists();
     },
 
     renameList: async (id, name) => {

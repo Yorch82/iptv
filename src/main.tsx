@@ -11,7 +11,9 @@ import './styles/screens.css';
 import './styles/catalog.css';
 import './styles/player.css';
 import './styles/library.css';
+import './styles/epg.css';
 import App from './App';
+import { registerServiceWorker } from './pwa/registerServiceWorker';
 import { initTheme } from './state/uiStore';
 
 initTheme();
@@ -21,3 +23,12 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+registerServiceWorker();
+
+// TEMP DIAG (eliminar tras investigar)
+if (import.meta.env.DEV) {
+  void import('./debug/liveDiagnostics')
+    .then((module) => module.runLiveDiagnostics())
+    .catch(() => undefined);
+}
