@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Butaca — Reproductor IPTV local",
+  "short_name": "Butaca",
+  "description": "Reproductor IPTV para tus propias listas M3U y Xtream Codes. Sin contenido incluido.",
+  "lang": "es",
+  "dir": "ltr",
+  "start_url": "/directo",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

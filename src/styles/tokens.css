@@ -1,0 +1,105 @@
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0b0d10;
+  --sidebar-bg: #0f1216;
+  --surface: #14181d;
+  --surface-2: #1b2027;
+  --surface-3: #242a33;
+  --input-bg: #101419;
+
+  --border: rgba(244, 240, 230, 0.08);
+  --border-strong: rgba(244, 240, 230, 0.17);
+
+  --text: #f4f0e7;
+  --text-secondary: #b9bbb8;
+  --text-muted: #8c919a;
+
+  --accent: #f2b64a;
+  --accent-strong: #ffd27d;
+  --accent-soft: rgba(242, 182, 74, 0.12);
+  --accent-border: rgba(242, 182, 74, 0.32);
+  --accent-contrast: #1d1507;
+  --logo-circle: #f2b64a;
+
+  --ok: #74d5a0;
+  --ok-soft: rgba(116, 213, 160, 0.12);
+  --danger: #ff867c;
+  --danger-soft: rgba(255, 134, 124, 0.11);
+  --danger-solid: #c9443c;
+  --danger-solid-fg: #ffffff;
+  --warning: #f2b64a;
+  --warning-soft: rgba(242, 182, 74, 0.1);
+
+  --focus: #f2b64a;
+  --hero-glow: rgba(242, 182, 74, 0.09);
+  --ticket-bg: #f2b64a;
+  --ticket-ink: #1c1508;
+
+  --brand-surface: #191d24;
+  --brand-ink: #14181d;
+  --brand-border: rgba(244, 240, 230, 0.14);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(4, 6, 8, 0.7);
+
+  --radius-sm: 9px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --sidebar-width: 268px;
+
+  --font-sans: 'Instrument Sans Variable', 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f4efe6;
+  --sidebar-bg: #fbf7ef;
+  --surface: #fffcf7;
+  --surface-2: #f4eee3;
+  --surface-3: #e9e1d2;
+  --input-bg: #fffdf9;
+
+  --border: rgba(40, 32, 20, 0.1);
+  --border-strong: rgba(40, 32, 20, 0.2);
+
+  --text: #1e1a14;
+  --text-secondary: #544c40;
+  --text-muted: #7a7163;
+
+  --accent: #a86206;
+  --accent-strong: #7d4700;
+  --accent-soft: rgba(168, 98, 6, 0.1);
+  --accent-border: rgba(168, 98, 6, 0.3);
+  --accent-contrast: #fffaf2;
+  --logo-circle: #f2b64a;
+
+  --ok: #1c7c4c;
+  --ok-soft: rgba(28, 124, 76, 0.1);
+  --danger: #b3261e;
+  --danger-soft: rgba(179, 38, 30, 0.08);
+  --danger-solid: #b3261e;
+  --danger-solid-fg: #ffffff;
+  --warning: #935700;
+  --warning-soft: rgba(168, 98, 6, 0.1);
+
+  --focus: #a86206;
+  --hero-glow: rgba(232, 165, 46, 0.2);
+  --ticket-bg: #f2b64a;
+  --ticket-ink: #1c1508;
+
+  --brand-surface: #191d24;
+  --brand-ink: #14181d;
+  --brand-border: rgba(255, 255, 255, 0.12);
+
+  --shadow-sm: 0 1px 2px rgba(50, 35, 10, 0.06);
+  --shadow-md: 0 10px 28px rgba(50, 35, 10, 0.09);
+  --shadow-lg: 0 24px 60px rgba(50, 35, 10, 0.2);
+  --backdrop: rgba(28, 22, 14, 0.45);
+}

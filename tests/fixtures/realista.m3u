@@ -1,0 +1,28 @@
+#EXTM3U x-tvg-url="http://epg.example.invalid/guia.xml" url-tvg="http://epg.example.invalid/alt.xml"
+# Lista sintética de pruebas (sin contenido real)
+#EXTINF:-1 tvg-id="canal.uno" tvg-name="Canal Uno" tvg-logo="http://img.example.invalid/uno.png" group-title="General",Canal Uno HD
+http://stream.example.invalid/live/user/pass/1001.ts
+
+#EXTINF:-1 tvg-id='canal.dos' tvg-name='Canal, Dos' tvg-logo='http://img.example.invalid/dos.png' group-title='Películas, Acción',Dos: La Película (2021)
+https://cdn.example.invalid/movie/user/pass/2002.mp4?token=abc123&exp=999999&sig=a%2Fb
+
+#EXTINF:-1 group-title="Series HD",Mi Serie S01E02 El regreso
+http://stream.example.invalid/series/user/pass/3003.mkv
+
+#EXTINF:-1 tvg-name="Serie Sola" group-title="Series HD",
+http://stream.example.invalid/series/user/pass/3004.mp4
+
+#EXTINF:0,Señal con ñandú y emoji 🎬
+http://stream.example.invalid/live/user/pass/1005.ts?calidad=alta&extra=1
+
+#EXTINF:-1 tvg-id=canal.seis group-title=Deportes,Evento especial
+#EXTGRP:Deportes
+#EXTVLCOPT:http-user-agent=ButacaTest/1.0
+#EXTVLCOPT:http-referrer=http://ref.example.invalid/deportes
+http://stream.example.invalid/live/user/pass/1006.ts
+
+#EXTINF:-1 group-title="Cine | Clásicos",Clásico (1984) 1080p
+http://stream.example.invalid/movie/user/pass/2007.mkv|User-Agent=OtroAgente/2.0&Referer=http://ref.example.invalid/cine
+
+#EXTINF:-1,Sin grupo ni logo
+http://stream.example.invalid/live/user/pass/1008.ts
