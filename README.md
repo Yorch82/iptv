@@ -2,7 +2,7 @@
 
 Butaca es un reproductor IPTV que **solo reproduce las listas que aporta el usuario**. No incluye canales, películas, series, listas ni contenido de ningún tipo. Tus listas, tu catálogo y tus credenciales se quedan en tu dispositivo.
 
-> **Estado actual: Fase 3 de 5 completada** — carga de listas (M3U por URL, archivo local y Xtream Codes), caja fuerte cifrada, caché local, navegación por categorías con carátulas, fichas, temporadas/episodios, corrección manual de grupos y **reproductor integrado** (HLS, MPEG-TS, MP4/MKV nativo, controles, pistas, aspecto, zapping y reintentos). Favoritos/continuar viendo/búsqueda y la EPG llegan en las fases siguientes.
+> **Estado actual: Fase 4 de 5 completada** — carga de listas (M3U por URL, archivo local y Xtream Codes), caja fuerte cifrada, caché local, navegación por categorías con carátulas, fichas, temporadas/episodios, corrección manual de grupos, **reproductor integrado** (HLS, MPEG-TS, MP4/MKV nativo, controles, pistas, aspecto, zapping y reintentos), **biblioteca personal** (favoritos, «Continuar viendo» con posición guardada e historial reciente) y **buscador global** indexado en un Web Worker. La EPG XMLTV, el service worker/iconos PWA y el pulido final llegan en la Fase 5.
 
 ---
 
@@ -83,7 +83,7 @@ Los scripts `scripts/mock-sources.mjs`, `scripts/generate-m3u.mjs` y `scripts/ge
 - **Ficha de película** (`/peliculas?item=…`): póster, título, año/valoración/formato, grupo, fuente, origen del stream, botón de reproducción y «Más de \<grupo\>».
 - **Ficha de serie** (`/series?serie=…`): póster, sinopsis, reparto, dirección, géneros, año, valoración, **selector de temporada** y episodios `T01E02` con título, sinopsis y duración. En Xtream los episodios se cargan bajo demanda con `get_series_info` y se cachean por generación.
 - **Corrección manual de la clasificación de un grupo** (lápiz en la categoría o botón en móvil): mueve el grupo entre Directo/Películas/Series sin re-descargar, en un Web Worker y transacción atómica. M3U permite todas las conversiones; Xtream permite Directo ↔ Películas conservando `xtreamKind`. La corrección sobrevive a los refrescos.
-- **Favoritos** mantiene su estado vacío/hoja de ruta hasta la Fase 4.
+- Los favoritos con corazón, «Continuar viendo» y el historial se añaden en la Fase 4.
 
 ### Fase 3 — Reproductor
 
@@ -101,37 +101,61 @@ Los scripts `scripts/mock-sources.mjs`, `scripts/generate-m3u.mjs` y `scripts/ge
 - **Interfaz**: barra superior con título, grupo/serie/episodio, motor y origen; insignia «EN DIRECTO»; estados de preparación/carga/búfer/reintento; controles que se ocultan a los 3,5 s de inactividad y reaparecen con ratón, táctil o teclado; botón grande de reproducción si el navegador bloquea el autoplay.
 - **Teclado / mando**: `Espacio` o `K` play/pausa, `M` silenciar, `F` pantalla completa, `←`/`→` retroceder/avanzar 10 s en VOD o zapping en directo, `↑`/`↓` volumen, `RePág`/`AvPág` zapping o episodio anterior/siguiente, `Esc` volver (o salir de pantalla completa). Trampa de foco dentro del reproductor y foco visible en todos los controles.
 - **Responsive**: en móvil los controles se reorganizan en dos filas (transporte + selectores) verificados a 390 px.
-- «Continuar viendo», favoritos e historial **aún no guardan posición**; llegan en la Fase 4.
+- La posición de películas y episodios, los favoritos y el historial se integran en el reproductor en la Fase 4.
+
+### Fase 4 — Biblioteca personal y búsqueda global
+
+- **Claves estables de contenido** (`stableKey`): cada canal, película, serie y episodio tiene una clave independiente de la generación de la lista (hash de nombre + URL en M3U; `stream_id`/`series_id`/episodio en Xtream). Favoritos, progreso e historial sobreviven a los refrescos del catálogo. La migración a IndexedDB v3 rellena las claves en catálogos ya descargados.
+- **Biblioteca por lista**: cada lista activa muestra su propia biblioteca personal (favoritos, progreso e historial se guardan con `listId` + `stableKey`).
+- **Favoritos** de canales, películas y series:
+  - Corazón en tarjetas (superpuesto al póster en cuadrícula y como botón hermano en filas), botón «Añadir a favoritos» en las fichas de película y serie, y corazón en la barra superior del reproductor.
+  - Pantalla **Favoritos** (`/favoritos`) con filtros por tipo y contadores (Todos / Directo / Películas / Series), agrupada en Canales, Películas y Series; quitar un favorito lo actualiza al instante.
+- **Continuar viendo**:
+  - Guardado automático de la posición en películas y episodios cada ~4 s mientras se reproduce, al pausar, al cambiar de contenido y al cerrar el reproductor.
+  - Al volver a reproducir un contenido con progreso guardado, se reanuda automáticamente en la posición anterior y se muestra el aviso «Reanudado en m:ss».
+  - Al completar el contenido (≥ 95 % o evento `ended`) se borra el progreso; en series el auto-siguiente pasa al siguiente episodio conservando su propio progreso.
+  - Rail «Continuar viendo» con póster, barra de progreso, tiempo restante y botón para quitarlo de la lista.
+- **Historial reciente**: registra canales, películas y episodios al empezar a reproducir (con contador de reproducciones), ordenados del más reciente al más antiguo; se conservan las **100** entradas más recientes por lista. Permite eliminar una entrada o vaciar todo el historial con confirmación, sin afectar a favoritos ni al progreso.
+- **Buscador global** (`/buscar`):
+  - Índice en memoria construido en un **Web Worker** a partir de IndexedDB para canales, películas y series de la lista/generación activas; consultas con debounce de 70 ms.
+  - Resultados instantáneos ordenados por relevancia (coincidencia exacta > prefijo > inicio de palabra > subcadena), sin distinguir mayúsculas ni acentos, con búsqueda por varios términos.
+  - Filtros Todo / Directo / Películas / Series con contadores globales, paginación de 60 en 60 resultados, estado vacío y contador de elementos/tiempo de índice y consulta.
+  - Abre canales directamente en el reproductor y películas/series en su ficha. Consulta y filtro sincronizados con la URL (`?q=…&tipo=…`).
+  - Acceso desde la barra lateral, el botón de búsqueda en móvil y el atajo global `Ctrl/Cmd+K`.
+  - Rendimiento medido con la lista sintética de 100.000 entradas (85.000 elementos de catálogo): indexado en ~1,0 s y consultas en 3,5–9,5 ms, incluida una búsqueda amplia con 50.000 coincidencias.
 
 ## Arquitectura
 
 ```text
 src/
-├─ domain/            # modelos, errores tipados, clasificación, texto y formato (sin React)
+├─ domain/            # modelos, errores tipados, clasificación, texto, formato y stableKeys.ts (sin React)
 ├─ data/
-│  ├─ db/             # Dexie (esquema v2), listas, consultas paginadas y zapping, limpieza
+│  ├─ db/             # Dexie (esquema v3), listas, consultas paginadas y zapping, limpieza
 │  ├─ parsers/        # m3u.ts: parser incremental puro y testeable
 │  ├─ sources/        # xtreamClient.ts: API Xtream a través del proxy (incl. get_series_info)
 │  └─ vault/          # crypto.ts (Argon2id + AES-GCM) y vaultService.ts
 ├─ services/
 │  ├─ sync/           # types, catalogBuilder, syncEngine (worker), syncService (hilo principal)
 │  ├─ reclassify/     # groupReclassifier (transacción atómica), servicio y mensajes del worker
+│  ├─ library/        # libraryService.ts: CRUD de favoritos, progreso e historial
+│  ├─ search/         # searchTypes.ts y searchIndex.ts (puntuación/filtrado puros del buscador)
 │  ├─ playback/       # streamResolver.ts: M3U/Xtream → URL de proxy + tipo de motor
 │  ├─ xtreamSeriesService.ts # parseXtreamSeriesInfo + carga/caché de episodios Xtream
 │  ├─ proxyConfig.ts  # token opcional del proxy
 │  └─ proxyClient.ts  # health check
-├─ workers/           # sync.worker.ts (descarga+carga) y reclassify.worker.ts (corrección de grupos)
-├─ state/             # Zustand: listas, caja fuerte, UI/tema, diálogos, catálogo, playerStore
+├─ workers/           # sync.worker.ts, reclassify.worker.ts y search.worker.ts (índice de búsqueda)
+├─ state/             # Zustand: listas, caja fuerte, UI/tema, diálogos, catálogo, playerStore,
+│                     # libraryStore/libraryHooks/libraryActions, useCatalogSearch, useFavoriteToggle
 ├─ ui/
-│  ├─ layout/         # AppShell (sidebar, cabecera móvil, barra inferior)
-│  ├─ components/     # Modal, Toasts, LazyImage, PasswordField, SyncProgressPanel…
+│  ├─ layout/         # AppShell (sidebar, buscador, atajo Ctrl/Cmd+K, cabecera móvil, barra inferior)
+│  ├─ components/     # Modal, Toasts, LazyImage, FavoriteButton, ConfirmDialog, SyncProgressPanel…
 │  ├─ catalog/        # CatalogShell, CategoryNav, CatalogToolbar, MovieDetail, SeriesDetail,
 │  │                  # GroupOverrideDialog, LoadMoreSentinel…
-│  ├─ player/         # PlayerOverlay.tsx (controles, zapping, reintentos) y engines.ts
-│  │                  # (HlsEngine, MpegtsEngine, NativeEngine, FailingEngine)
+│  ├─ player/         # PlayerOverlay.tsx (controles, zapping, reintentos, favorito, progreso, historial)
+│  │                  # y engines.ts (HlsEngine, MpegtsEngine, NativeEngine, FailingEngine)
 │  ├─ modals/         # ListFormModal (URL/archivo/Xtream), VaultModal
-│  └─ screens/        # Onboarding, LivePage, MoviesPage, SeriesPage, FavoritesScreen, SettingsScreen
-└─ styles/            # tokens, base, layout, components, screens, catalog, player
+│  └─ screens/        # Onboarding, LivePage, MoviesPage, SeriesPage, FavoritesScreen, SearchPage, SettingsScreen
+└─ styles/            # tokens, base, layout, components, screens, catalog, player, library
 server/
 ├─ index.ts           # Express: /proxy, /proxy/health, estáticos + fallback SPA
 ├─ proxy.ts           # streaming, Range, CORS, reescritura HLS, timeouts, token
@@ -149,16 +173,26 @@ scripts/              # generador de M3U sintética, medios demo y mock de fuent
 4. Al terminar se guardan grupos y series y, en una transacción, la lista conmuta `activeGeneration`, contadores y fecha. Después se eliminan generaciones antiguas/huérfanas.
 5. Si hay error antes de la conmutación se borran los datos parciales de la generación nueva, se registra `lastError` y la caché anterior sigue activa.
 
-### Modelo de datos (IndexedDB, esquema v2)
+### Modelo de datos (IndexedDB, esquema v3)
 
 - `lists`: metadatos de cada lista (`sourceType`, `sourceMeta` sin secretos, `secretRef`, `activeGeneration`, `counts`, `lastUpdated`, `lastError`).
 - `groups`: categorías por lista/generación/tipo con contador y orden.
-- `items`: canales y películas (`streamUrl` + `httpUserAgent`/`httpReferrer` para M3U; `xtreamStreamId` + `xtreamKind` + `containerExt` para Xtream, sin credenciales).
-- `series` / `episodes`: series y episodios (M3U agrupado en la carga; Xtream con `xtreamSeriesId` y episodios cargados bajo demanda; los episodios M3U guardan también sus cabeceras opcionales).
+- `items`: canales y películas (`streamUrl` + `httpUserAgent`/`httpReferrer` para M3U; `xtreamStreamId` + `xtreamKind` + `containerExt` para Xtream, sin credenciales) con `stableKey`.
+- `series` / `episodes`: series y episodios con `stableKey` (M3U agrupado en la carga; Xtream con `xtreamSeriesId` y episodios cargados bajo demanda; los episodios M3U guardan también sus cabeceras opcionales).
 - `overrides`: correcciones manuales por lista + grupo (`groupKey → kind`).
 - `vault`: sal, parámetros KDF y payload cifrado.
+- `favorites`: favoritos por lista + clave estable (`entityType` channel/movie/series, nombre, póster, grupo, fecha).
+- `progress`: posición guardada de películas y episodios (`kind`, `stableKey`, `seriesStableKey`, título/subtítulo, póster, temporada/episodio, `positionSec`, `durationSec`, `updatedAt`). En episodios, `stableKey` es la clave del episodio.
+- `history`: historial reciente por lista + clave estable (`entityType` channel/movie/episode, título/subtítulo, póster, `lastWatchedAt`, `playCount`), limitado a 100 entradas por lista.
 
-Índices principales: `[listId+generation]`, `[listId+generation+kind]`, `[listId+generation+groupId]`, `[listId+generation+kind+order]`, `[listId+generation+groupId+order]`, `[listId+generation+order]`, `nameNorm`, `seriesId`, `[seriesId+season+episode]`, `xtreamSeriesId`. Los índices con `order` permiten paginar y hacer zapping (anterior/siguiente) sin recorrer toda la tabla.
+Índices principales: `[listId+generation]`, `[listId+generation+kind]`, `[listId+generation+groupId]`, `[listId+generation+kind+order]`, `[listId+generation+groupId+order]`, `[listId+generation+order]`, `nameNorm`, `seriesId`, `[seriesId+season+episode]`, `xtreamSeriesId`, `stableKey`, `[listId+entityType]`, `updatedAt`, `lastWatchedAt`. Los índices con `order` permiten paginar y hacer zapping (anterior/siguiente) sin recorrer toda la tabla.
+
+### Biblioteca personal y buscador
+
+- **Claves estables** (`domain/stableKeys.ts`): `m:<hash64>` para canales/películas M3U (nombre normalizado + URL), `m:series:<hash64>` para series M3U (grupo + título normalizado), `m:series:…:e:<temporada>x<episodio>:<hash64>` para episodios M3U y `x:live|movie:<streamId>` / `x:series:<seriesId>` / `…:e:<episodeId>` para Xtream. La reclasificación de grupos y la carga bajo demanda de episodios Xtream generan las mismas claves.
+- **Resolución de la biblioteca** (`useLibraryViews`): cruza los registros de `favorites`, `progress` y `history` de la lista activa con el catálogo de la generación activa mediante `stableKey`; los elementos que ya no existen en la lista simplemente no se muestran (no se borran del almacén).
+- **Reproductor**: al resolver un stream VOD/episodio consulta `progress` y programa la reanudación cuando el vídeo conoce la duración; durante la reproducción actualiza el progreso y registra la entrada de historial una vez por contenido. `PlayerOverlay` también carga/actualiza el favorito del contenido en la barra superior.
+- **Búsqueda**: `search.worker.ts` carga una vez los nombres normalizados (canales, películas y series) en un array en memoria y responde a `{type:'search'}` con `searchEntries` (puntuación y filtrado puros en `searchIndex.ts`). `useCatalogSearch` recrea el worker si cambia la lista/generación o el catálogo, descarta respuestas obsoletas por `requestId` y aplica un debounce de 70 ms.
 
 ### Resolución y reproducción
 
@@ -204,7 +238,7 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 
 ## Pruebas
 
-`npm test` ejecuta 62 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
+`npm test` ejecuta 77 pruebas con Vitest (`fake-indexeddb` para IndexedDB):
 
 - **Parser M3U**: atributos, comillas, valores sin comillas, comas en atributos/título, URLs con query/fragmento/comas/caracteres especiales, pipe de Kodi, `#EXTGRP`, `#EXTVLCOPT`, BOM/CRLF, líneas rotas, listas sin cabecera, HTML/JSON, fixture realista, chunks de 1 a 4096 caracteres y **100.000 entradas**.
 - **Clasificación**: grupos, URLs, patrones de episodio, año/calidad, override manual y claves de grupo.
@@ -212,6 +246,7 @@ Copia `.env.example` a `.env` si lo necesitas (el servidor lo carga al arrancar 
 - **Sincronización**: M3U por URL en streaming, fixture completo (incluidas cabeceras `httpUserAgent`/`httpReferrer`), refresco fallido que conserva la caché, overrides, errores de red/timeout/HTTP/formato, archivo local, Windows-1252, Xtream (endpoints, auth, formatos inválidos, sin credenciales en catálogo) y token del proxy.
 - **Catálogo (Fase 2)**: paginación con índices v2, zapping anterior/siguiente con vuelta circular, reclasificación M3U y Xtream, persistencia de overrides, `get_series_info`, caché de episodios y errores.
 - **Reproductor (Fase 3)**: detección de tipo por extensión/pista, resolución M3U a proxy (`hls=1`, `ua`, `ref`, token), resolución Xtream de directo/película/episodio con credenciales especiales, respeto de `xtreamKind`, exigencia de caja fuerte, rechazo de URLs inválidas sin filtrar secretos.
+- **Biblioteca y búsqueda (Fase 4)**: claves estables deterministas y coincidentes con el cálculo legacy de migración, conservación entre generaciones y al reclasificar grupos (ida y vuelta), favoritos (alta/baja, aislamiento por lista), progreso (guardar/actualizar/borrar e ignorar registros inválidos), historial (`playCount`, límite de 100 por lista, borrado individual y vaciado por lista) y lógica pura del buscador (puntuación, orden, filtros con contadores, multi-término, acentos, límite y consultas en blanco).
 - **Proxy/HLS**: reescritura de master y media playlists, propagación de token y utilidades de seguridad.
 
 ## Pruebas manuales sugeridas
@@ -245,12 +280,23 @@ Con `npm run mock:sources`, `npm run generate:media` y `npm run dev` en marcha:
 17. **Xtream**: bloquea la caja fuerte (o recarga), cambia a «Xtream renombrada» y pulsa «Canal Xtream Uno»: el modal de desbloqueo aparece sobre el reproductor; al desbloquear arranca el stream. Prueba también «Horizonte Rojo» desde su ficha.
 18. Prueba `Esc` para volver, la trampa de foco con `Tab` y los atajos `Espacio`/`K`, `M`, `F`.
 
+### Biblioteca personal y búsqueda (Fase 4)
+
+19. Con **Media demo** activa, pulsa el corazón en **Directo → Canal HLS (demo)**, en la tarjeta de una película en **Películas** y en la tarjeta de «Serie Demo» en **Series**. Entra en las fichas de película y serie y comprueba que el botón muestra «En favoritos»; pruébalo también desde el corazón de la barra superior del reproductor.
+20. Abre **Favoritos**: verás los grupos Canales / Películas / Series, los filtros con contador y los corazones activos. Cambia de filtro (Todos / Directo / Películas / Series), quita un favorito y comprueba que desaparece del grupo y del contador.
+21. **Continuar viendo (película)**: reproduce «Película MP4 (2024)» unos segundos y púlsala en pausa o vuelve atrás. En **Favoritos** aparece en «Continuar viendo» con barra de progreso, tiempo restante y botón para quitarlo. Púlsala: el vídeo se reanuda en la posición guardada y muestra el aviso «Reanudado en m:ss». Déjala terminar: el progreso desaparece.
+22. **Continuar viendo (episodios)**: en **Serie Demo**, reproduce `T01E01` unos segundos, pausa y vuelve. Aparece la tarjeta «Serie Demo · T01E01 · Primer episodio»; reanúdala, deja que termine y comprueba que salta automáticamente a `T01E02` y que el progreso de `T01E01` se borra al completarse.
+23. **Historial reciente**: tras reproducir un canal, una película y un episodio, abre **Favoritos → Historial reciente**. Comprueba el tipo de cada entrada, elimina una con la ✕ y usa «Vaciar historial» con confirmación; los favoritos y «Continuar viendo» no cambian.
+24. **Actualizar lista**: con favoritos y progreso guardados, pulsa **Actualizar** en la lista activa. Al terminar, los favoritos, el historial y «Continuar viendo» siguen ahí (las claves estables no dependen de la generación). Cambia a otra lista y verás su biblioteca independiente.
+25. **Buscador**: pulsa «Buscar en tu catálogo» en la barra lateral o `Ctrl/Cmd+K`. Escribe `canal`, `película` o `serie` y observa los resultados instantáneos, los filtros con contador y el tiempo de consulta. Prueba mayúsculas/acentos (`senal`), varios términos (`canal hd`), una búsqueda sin resultados y «Mostrar más resultados». Abre un canal (se reproduce), una película (ficha) y una serie (ficha); comprueba que `?q=…&tipo=…` se refleja en la URL.
+26. **Lista de 100.000 entradas**: añade `http://127.0.0.1:8790/lista-100k.m3u` y actívala. Abre el buscador: el índice de 85.000 elementos se prepara en ~1 s y las consultas responden en pocos milisegundos (prueba `canal de prueba 9999`, `serie de prueba 0123` y `canal`).
+
 ## Limitaciones conocidas y siguientes fases
 
 - **Codecs/MKV**: el motor nativo depende de lo que admita el navegador. MKV con H.264/AAC puede reproducirse en Chromium, pero AC-3/E-AC-3/DTS, HEVC u otros códecs pueden fallar; se muestra un mensaje claro. No hay remux con FFmpeg en el proxy (posible mejora futura).
 - **MPEG-TS**: solo HTTP(S) a través del proxy; no se soportan `udp://`, `rtp://`, `rtsp://` ni `rtmp://` en el navegador. La selección de audio/subtítulos no está disponible con `mpegts.js` (pista única).
 - **Pistas**: la selección de audio/subtítulos depende del motor y del manifiesto (HLS multi-pista/WebVTT, o pistas nativas expuestas por el navegador). Subtítulos PGS/DVB incrustados en MPEG-TS no se muestran.
 - **Reintentos**: los reintentos automáticos son por intento de reproducción del mismo stream; si la URL cambia de tokens, habría que volver a abrir el contenido.
-- **Fase 4**: favoritos, continuar viendo (guardar posición en películas y episodios) e historial, además de la búsqueda global indexada. El reproductor ya expone tiempos y eventos necesarios para conectarlos.
+- **Biblioteca y búsqueda**: la biblioteca personal se muestra por lista activa (no hay vista combinada de varias listas); el historial conserva las 100 entradas más recientes por lista aunque la pantalla muestra las 60 más recientes. La búsqueda cubre nombres de canales, películas y series (no episodios ni sinopsis) y el índice se reconstruye al abrir el buscador o al cambiar la lista/generación. Al convertir series en películas y volver a series, los episodios únicos sin código `SxxEyy` adoptan el nombre de la película como título (comportamiento previo de la reclasificación), por lo que su clave de episodio puede cambiar.
 - **Fase 5**: EPG XMLTV (ahora/siguiente), service worker offline e iconos PNG definitivos de la PWA, pulido de foco espacial para mando a distancia y verificación final.
 - Las series Xtream no se pueden convertir a Directo/Películas desde la corrección de grupos; los episodios Xtream se cachean por generación y se recargan al actualizar la lista.
